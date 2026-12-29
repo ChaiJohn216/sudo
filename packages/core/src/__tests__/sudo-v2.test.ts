@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ARTICLE_BODY_MAX_LENGTH,
+  ARTICLE_BODY_MIN_LENGTH,
   DEFAULT_GOVERNANCE,
   REDACTABLE_FIELDS_BY_TYPE,
   REDACTED_PLACEHOLDER,
@@ -17,6 +19,7 @@ import {
   issueCommentSchema,
   issueStateChangeSchema,
   openIssueSchema,
+  parseArticleBlocks,
   reduceLedger,
   replyCommentSchema,
   reviseArticleSchema,
@@ -700,5 +703,72 @@ describe('@ireport/core — #Sudo v2 reducer (articles, revisions, re-anchor, re
         active: true,
       }).success,
     ).toBe(true)
+  })
+
+  it('supports short notes and long-form Markdown articles up to ARTICLE_BODY_MAX_LENGTH (200,000 chars)', () => {
+    expect(ARTICLE_BODY_MIN_LENGTH).toBe(1)
+    expect(ARTICLE_BODY_MAX_LENGTH).toBe(200_000)
+
+    // Short note passes
+    expect(
+      createArticleSchema.safeParse({
+        title: '短评',
+        body_md: '做自己话语权的管理员。',
+      }).success,
+    ).toBe(true)
+
+    // Empty / whitespace-only body rejected
+    expect(
+      createArticleSchema.safeParse({
+        title: '空正文',
+        body_md: '   \n\t  ',
+      }).success,
+    ).toBe(false)
+
+    // Exact 200,000-char long article passes create & revise; 200,001 rejected
+    const maxBody = '长'.repeat(ARTICLE_BODY_MAX_LENGTH)
+    expect(
+      createArticleSchema.safeParse({
+        title: '二十万字超长技术文档',
+        body_md: maxBody,
+      }).success,
+    ).toBe(true)
+    expect(
+      reviseArticleSchema.safeParse({
+        body_md: maxBody,
+        message: '修订二十万字长文',
+      }).success,
+    ).toBe(true)
+    expect(
+      createArticleSchema.safeParse({
+        title: '超出上限文章',
+        body_md: `${maxBody}超`,
+      }).success,
+    ).toBe(false)
+
+    // Sentence splitting stays fast & deterministic on ~100,000-char Markdown with headings, quotes, lists & code
+    const chapter = [
+      '## 章节标题',
+      '',
+      '> 引用段落：所有内容公开写入 GitHub 账本，任何人都可独立验证。',
+      '',
+      '第一句话包含 **加粗** 与 `inline_code()`。第二句讨论 [开源协作](https://github.com/ChaiJohn216/sudo)。',
+      '',
+      '```ts',
+      'export const root = "#Sudo"',
+      '```',
+      '',
+      '- 列表项一：绝不公关删帖。',
+      '- 列表项二：投票权重公开透明。',
+    ].join('\n')
+    const hugeMarkdown = Array.from({ length: 500 }, () => chapter).join('\n\n')
+    expect(hugeMarkdown.length).toBeGreaterThan(80_000)
+    const t0 = Date.now()
+    const blocks = parseArticleBlocks(hugeMarkdown)
+    const sentences = extractSentences(hugeMarkdown)
+    const elapsedMs = Date.now() - t0
+    expect(blocks.length).toBe(500 * 5)
+    expect(sentences.length).toBeGreaterThan(2500)
+    expect(elapsedMs).toBeLessThan(2000)
   })
 })

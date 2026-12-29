@@ -41,12 +41,12 @@ export function createApp(deps: {
     c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
   })
 
-  // Cap API request bodies at 64 KB to protect Cloud Run memory
+  // Cap API request bodies at 1 MB to support long-form Markdown articles (up to 200k chars) while guarding memory
   app.use(
     '/api/*',
     bodyLimit({
-      maxSize: 64 * 1024,
-      onError: (c) => c.json({ error: '请求体过大（上限 64 KB）' }, 413),
+      maxSize: 1024 * 1024,
+      onError: (c) => c.json({ error: '请求体过大（上限 1 MB）' }, 413),
     }),
   )
 

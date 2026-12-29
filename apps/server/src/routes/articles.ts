@@ -1,6 +1,11 @@
 import { Hono, type Context } from 'hono'
 import { z } from 'zod'
 import {
+  ARTICLE_BODY_MAX_LENGTH,
+  ARTICLE_BODY_MIN_LENGTH,
+  ARTICLE_SUMMARY_MAX_LENGTH,
+  ARTICLE_TITLE_MAX_LENGTH,
+  ARTICLE_TITLE_MIN_LENGTH,
   annotateSentenceSchema,
   articleCoverSchema,
   createArticleSchema,
@@ -27,9 +32,23 @@ import { MemoryRateLimiter, type RateLimitBucket } from '../middleware/rate-limi
 
 const forkRequestSchema = z
   .object({
-    title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符').optional(),
-    summary: z.string().trim().max(280, '摘要最多 280 个字符').optional(),
-    body_md: z.string().trim().min(20, '正文至少 20 个字符').max(20000, '正文最多 20000 个字符').optional(),
+    title: z
+      .string()
+      .trim()
+      .min(ARTICLE_TITLE_MIN_LENGTH, `标题至少 ${ARTICLE_TITLE_MIN_LENGTH} 个字符`)
+      .max(ARTICLE_TITLE_MAX_LENGTH, `标题最多 ${ARTICLE_TITLE_MAX_LENGTH} 个字符`)
+      .optional(),
+    summary: z
+      .string()
+      .trim()
+      .max(ARTICLE_SUMMARY_MAX_LENGTH, `摘要最多 ${ARTICLE_SUMMARY_MAX_LENGTH} 个字符`)
+      .optional(),
+    body_md: z
+      .string()
+      .trim()
+      .min(ARTICLE_BODY_MIN_LENGTH, '正文不能为空')
+      .max(ARTICLE_BODY_MAX_LENGTH, `正文最多 ${ARTICLE_BODY_MAX_LENGTH} 个字符`)
+      .optional(),
     tags: z
       .array(z.string().trim().min(1, '标签不能为空').max(20, '单个标签最多 20 个字符'))
       .max(5, '最多添加 5 个标签')

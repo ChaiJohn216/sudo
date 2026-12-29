@@ -1,4 +1,11 @@
-import type { ActorSnapshot } from '@ireport/core'
+import {
+  ARTICLE_BODY_MAX_LENGTH,
+  ARTICLE_BODY_MIN_LENGTH,
+  ARTICLE_SUMMARY_MAX_LENGTH,
+  ARTICLE_TITLE_MAX_LENGTH,
+  ARTICLE_TITLE_MIN_LENGTH,
+  type ActorSnapshot,
+} from '@ireport/core'
 import {
   ArrowLeft,
   Eye,
@@ -8,9 +15,10 @@ import {
   Plus,
   ShieldCheck,
   Sparkles,
+  Upload,
   X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   COVER_EMOJI_PRESETS,
   COVER_LAYOUTS,
@@ -28,6 +36,7 @@ import { SafeMarkdown } from '@/components/SafeMarkdown'
 import { api, type ArticleCardDto, type ArticleState } from '@/lib/api'
 
 const QUICK_TAGS = ['AI', '开源', '架构', 'Rust', '安全', '前端', '工程实践', '随笔'] as const
+const MAX_BODY_UTF8_BYTES = 900 * 1024
 
 type EditorMode = 'edit' | 'preview'
 
@@ -79,6 +88,7 @@ export function WritePage({
   const [loadingOriginal, setLoadingOriginal] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [originalArticle, setOriginalArticle] = useState<ArticleCardDto | ArticleState | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (!editArticleId) {
@@ -151,42 +161,77 @@ export function WritePage({
     setTags((prev) => prev.filter((t) => t !== target))
   }
 
+  const trimmedBodyLength = bodyMd.trim().length
+  const isBodyOverLimit = trimmedBodyLength > ARTICLE_BODY_MAX_LENGTH
+  const estimatedReadMin =
+    trimmedBodyLength >= 400 ? Math.max(1, Math.round(trimmedBodyLength / 450)) : null
+
+  const handleImportMarkdownFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > 1024 * 1024) {
+      toast.error('导入文件不能超过 1 MB')
+      return
+    }
+    const reader = new FileReader()
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : ''
+      if (!content.trim()) {
+        toast.error('导入的文件内容为空')
+        return
+      }
+      setBodyMd(content)
+      setEditorMode('edit')
+      toast.success(`已导入 ${file.name}（${content.trim().length.toLocaleString()} 字）`)
+    }
+    reader.onerror = () => {
+      toast.error('读取 Markdown 文件失败')
+    }
+    reader.readAsText(file, 'utf-8')
+  }
+
   const handleConfirmPublish = async () => {
     if (!currentUser) {
       onNeedLogin()
       throw new Error('请先登录 GitHub 账号')
     }
     if (isAuthorMismatch) {
-      toast.error('仅原作者可修订此文章，请返回文章页点击 Fork')
-      throw new Error('无修订权限')
+      throw new Error('仅原作者可修订此文章，请返回文章页点击 Fork')
     }
     if (!complianceChecked) {
-      toast.error('请先勾选合规与链上公开声明')
-      throw new Error('未确认合规声明')
+      throw new Error('请先勾选合规与链上公开声明')
     }
 
     const cleanTitle = title.trim()
     const cleanSummary = summary.trim()
     const cleanBody = bodyMd.trim()
 
-    if (cleanTitle.length < 2 || cleanTitle.length > 120) {
-      toast.error('标题需在 2–120 字之间')
-      throw new Error('标题字数不符合规范')
+    if (cleanTitle.length < ARTICLE_TITLE_MIN_LENGTH) {
+      throw new Error(`标题至少需要 ${ARTICLE_TITLE_MIN_LENGTH} 个字`)
     }
-    if (cleanSummary.length > 280) {
-      toast.error('摘要最多 280 字')
-      throw new Error('摘要超长')
+    if (cleanTitle.length > ARTICLE_TITLE_MAX_LENGTH) {
+      throw new Error(`标题最多 ${ARTICLE_TITLE_MAX_LENGTH} 字（当前 ${cleanTitle.length} 字）`)
     }
-    if (cleanBody.length < 20 || cleanBody.length > 20000) {
-      toast.error('正文需在 20–20000 字之间')
-      throw new Error('正文字数不符合规范')
+    if (cleanSummary.length > ARTICLE_SUMMARY_MAX_LENGTH) {
+      throw new Error(`摘要最多 ${ARTICLE_SUMMARY_MAX_LENGTH} 字（当前 ${cleanSummary.length} 字）`)
+    }
+    if (cleanBody.length < ARTICLE_BODY_MIN_LENGTH) {
+      throw new Error('请填写 Markdown 正文内容')
+    }
+    if (cleanBody.length > ARTICLE_BODY_MAX_LENGTH) {
+      throw new Error(
+        `正文最多 ${ARTICLE_BODY_MAX_LENGTH.toLocaleString()} 字（当前 ${cleanBody.length.toLocaleString()} 字）`,
+      )
+    }
+    if (new TextEncoder().encode(cleanBody).length > MAX_BODY_UTF8_BYTES) {
+      throw new Error('正文体积超过 900 KB 上限，请适当拆分或精简后再发布')
     }
 
     if (isEditMode && editArticleId) {
       const cleanMessage = commitMessage.trim()
       if (cleanMessage.length < 1 || cleanMessage.length > 120) {
-        toast.error('请填写 1–120 字的修订说明（Commit Message）')
-        throw new Error('缺少修订说明')
+        throw new Error('请填写 1–120 字的修订说明（Commit Message）')
       }
 
       const res = await api.reviseArticle(editArticleId, {
@@ -231,7 +276,7 @@ export function WritePage({
   return (
     <div className="space-y-4">
       {/* Header & Edit-mode banner */}
-      <GlassCard className="space-y-4 rounded-[28px] p-5">
+      <GlassCard surface="frosted" adaptive={false} className="space-y-4 rounded-[28px] p-5">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h1 className="flex items-center gap-2 text-lg font-bold text-neutral-950 dark:text-white">
@@ -300,7 +345,7 @@ export function WritePage({
                 文章标题 <span className="text-rose-500">*</span>
               </label>
               <span className="font-mono text-[11px] text-neutral-500">
-                {title.trim().length}/120
+                {title.trim().length}/{ARTICLE_TITLE_MAX_LENGTH}
               </span>
             </div>
             <GlassInput
@@ -309,7 +354,7 @@ export function WritePage({
               placeholder="例如：为什么我把团队文档迁到了哈希链 Markdown"
               aria-label="文章标题"
               clearLabel="清空标题"
-              maxLength={120}
+              maxLength={ARTICLE_TITLE_MAX_LENGTH}
               className="w-full"
             />
           </div>
@@ -323,13 +368,13 @@ export function WritePage({
                 一句话摘要（可选）
               </label>
               <span className="font-mono text-[11px] text-neutral-500">
-                {summary.trim().length}/280
+                {summary.trim().length}/{ARTICLE_SUMMARY_MAX_LENGTH}
               </span>
             </div>
             <textarea
               id="sudo-write-summary"
               rows={2}
-              maxLength={280}
+              maxLength={ARTICLE_SUMMARY_MAX_LENGTH}
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
               placeholder="概括文章核心观点，方便读者在搜索与转发中快速理解..."
@@ -448,8 +493,102 @@ export function WritePage({
         </div>
       </GlassCard>
 
+      {/* Markdown Editor / Preview — lightweight native frosted shell for smooth long-article writing & preview */}
+      <div className="space-y-3 rounded-[28px] border border-white/60 bg-white/82 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.06)] backdrop-blur-md dark:border-white/15 dark:bg-neutral-900/78">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor="sudo-write-body"
+            className="text-xs font-semibold text-neutral-800 dark:text-neutral-200"
+          >
+            文章正文（Markdown · 支持长文章） <span className="text-rose-500">*</span>
+          </label>
+          <div className="flex items-center gap-2">
+            {estimatedReadMin !== null && (
+              <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                约 {estimatedReadMin} 分钟阅读
+              </span>
+            )}
+            <span
+              className={`font-mono text-[11px] tabular-nums ${
+                isBodyOverLimit
+                  ? 'font-semibold text-rose-600 dark:text-rose-400'
+                  : 'text-neutral-500 dark:text-neutral-400'
+              }`}
+            >
+              {trimmedBodyLength.toLocaleString()}/{ARTICLE_BODY_MAX_LENGTH.toLocaleString()} 字
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <GlassTabs<EditorMode>
+            aria-label="正文编辑与预览切换"
+            size="sm"
+            value={editorMode}
+            onValueChange={setEditorMode}
+            options={EDITOR_MODE_OPTIONS}
+          />
+          <div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".md,.markdown,.txt,text/markdown,text/plain"
+              className="hidden"
+              onChange={handleImportMarkdownFile}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-black/[0.055] px-2.5 py-1 text-[11px] font-medium text-neutral-700 transition hover:bg-black/[0.1] dark:bg-white/[0.09] dark:text-neutral-200 dark:hover:bg-white/[0.15]"
+            >
+              <Upload className="size-3" />
+              <span>导入 .md</span>
+            </button>
+          </div>
+        </div>
+
+        {editorMode === 'edit' ? (
+          <div className="space-y-1.5">
+            <textarea
+              id="sudo-write-body"
+              rows={12}
+              value={bodyMd}
+              aria-label="Markdown 正文"
+              onChange={(e) => setBodyMd(e.target.value)}
+              placeholder={`## 背景与核心观点\n\n在这里写下你的深度长文、社区文档、复现记录或技术提案（最高支持 20 万字）。\n\n- 支持 **加粗**、\`行内代码\`、引用、分割线、[链接](https://example.com) 与代码块\n- 发布后每句话都将自动生成确定性哈希，读者可以划句高亮表达赞同或反对！`}
+              className={`min-h-[260px] w-full resize-y rounded-2xl border bg-white/75 p-3.5 font-mono text-[13px] leading-relaxed text-neutral-900 outline-none placeholder:font-sans placeholder:text-neutral-400 focus:ring-2 dark:bg-white/[0.06] dark:text-white dark:placeholder:text-neutral-500 ${
+                isBodyOverLimit
+                  ? 'border-rose-500/70 focus:border-rose-500 focus:ring-rose-500/20'
+                  : 'border-black/[0.09] focus:border-sky-500/70 focus:ring-sky-500/20 dark:border-white/[0.12]'
+              }`}
+            />
+            {isBodyOverLimit ? (
+              <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                当前正文超出 {ARTICLE_BODY_MAX_LENGTH.toLocaleString()} 字上限{' '}
+                {(trimmedBodyLength - ARTICLE_BODY_MAX_LENGTH).toLocaleString()} 字，请适当精简后再发布。
+              </p>
+            ) : (
+              <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+                安全提示：外链图片不会自动加载以防止 IP 追踪，将转为可验证点击卡片。
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="min-h-[260px] rounded-2xl border border-black/[0.07] bg-white/65 p-4 dark:border-white/[0.1] dark:bg-white/[0.04]">
+            {bodyMd.trim() ? (
+              <SafeMarkdown content={bodyMd} />
+            ) : (
+              <div className="flex h-[220px] flex-col items-center justify-center gap-1.5 text-xs text-neutral-400">
+                <Eye className="size-4" />
+                <span>暂无正文内容，切回「Markdown 编辑」开始写作</span>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Live Cover Picker */}
-      <GlassCard className="space-y-4 rounded-[28px] p-5">
+      <GlassCard surface="frosted" adaptive={false} className="space-y-4 rounded-[28px] p-5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-1.5 text-sm font-bold text-neutral-950 dark:text-white">
             <Palette className="size-4 text-fuchsia-500" />
@@ -578,54 +717,8 @@ export function WritePage({
         )}
       </GlassCard>
 
-      {/* Markdown Editor / Preview */}
-      <GlassCard className="space-y-3 rounded-[28px] p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <GlassTabs<EditorMode>
-              aria-label="正文编辑与预览切换"
-              size="sm"
-              value={editorMode}
-              onValueChange={setEditorMode}
-              options={EDITOR_MODE_OPTIONS}
-            />
-          </div>
-          <span className="font-mono text-[11px] text-neutral-500">
-            {bodyMd.trim().length}/20000
-          </span>
-        </div>
-
-        {editorMode === 'edit' ? (
-          <div className="space-y-1.5">
-            <textarea
-              rows={10}
-              maxLength={20000}
-              value={bodyMd}
-              aria-label="Markdown 正文"
-              onChange={(e) => setBodyMd(e.target.value)}
-              placeholder={`## 背景与核心观点\n\n在这里写下你的深度分析、复现记录或技术提案（至少 20 字）。\n\n- 支持 **加粗**、\`行内代码\`、[链接](https://example.com) 与代码块\n- 发布后每句话都将自动生成确定性哈希，读者可以划句高亮表达赞同或反对！`}
-              className="min-h-[220px] w-full resize-y rounded-2xl border border-black/[0.09] bg-white/75 p-3.5 font-mono text-[13px] leading-relaxed text-neutral-900 outline-none placeholder:font-sans placeholder:text-neutral-400 focus:border-sky-500/70 focus:ring-2 focus:ring-sky-500/20 dark:border-white/[0.12] dark:bg-white/[0.06] dark:text-white dark:placeholder:text-neutral-500"
-            />
-            <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-              安全提示：外链图片不会自动加载以防止 IP 追踪，将转为可验证点击卡片。
-            </p>
-          </div>
-        ) : (
-          <div className="min-h-[220px] rounded-2xl border border-black/[0.07] bg-white/65 p-4 dark:border-white/[0.1] dark:bg-white/[0.04]">
-            {bodyMd.trim() ? (
-              <SafeMarkdown content={bodyMd} />
-            ) : (
-              <div className="flex h-[180px] flex-col items-center justify-center gap-1.5 text-xs text-neutral-400">
-                <Eye className="size-4" />
-                <span>暂无正文内容，切回「Markdown 编辑」开始写作</span>
-              </div>
-            )}
-          </div>
-        )}
-      </GlassCard>
-
       {/* Compliance & Slide-to-Confirm */}
-      <GlassCard className="space-y-4 rounded-[28px] p-5">
+      <GlassCard surface="frosted" adaptive={false} className="space-y-4 rounded-[28px] p-5">
         <div className="flex items-start gap-2.5">
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-emerald-500" />
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">

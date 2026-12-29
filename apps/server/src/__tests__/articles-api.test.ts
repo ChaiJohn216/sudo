@@ -109,7 +109,7 @@ describe('#Sudo v2 Articles API — end-to-end TDD suite', () => {
     expect(RATE_LIMIT_RULES.articleVote.max).toBe(60)
   })
 
-  it('rejects unauthenticated writes (401), cross-origin POST (403), and >64KB body (413)', async () => {
+  it('rejects unauthenticated writes (401), cross-origin POST (403), and >1MB body (413), while accepting long-form Markdown articles (>64KB UTF-8)', async () => {
     const { app } = await buildTestApp()
 
     const unauth = await app.request('/api/articles', {
@@ -142,13 +142,57 @@ describe('#Sudo v2 Articles API — end-to-end TDD suite', () => {
     })
     expect(badOrigin.status).toBe(403)
 
+    // Long Chinese Markdown article (~50,000 Chinese chars ~= 150 KB UTF-8, > old 20k char & 64KB body limits)
+    const longParagraph = '在 #Sudo 社区里，所有信息都由社区成员通过公开账本共同维护与校验。'
+    const longBody = Array.from({ length: 1400 }, (_, i) => `## 第 ${i + 1} 节\n\n${longParagraph}`).join('\n\n')
+    expect(longBody.length).toBeGreaterThan(50_000)
+    expect(Buffer.byteLength(longBody, 'utf8')).toBeGreaterThan(140 * 1024)
+
+    const longCreateRes = await app.request('/api/articles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: alice },
+      body: JSON.stringify({
+        title: '长文章发布、修订与 Fork 全链路验证',
+        summary: '验证超过 5 万中文字符、超过 140 KB UTF-8 体积的长文可以完整上链。',
+        body_md: longBody,
+        tags: ['长文章', '架构'],
+      }),
+    })
+    expect(longCreateRes.status).toBe(201)
+    const longCreated = (await longCreateRes.json()) as { article: ArticleState }
+    expect(longCreated.article.revisions[0].body_md.length).toBe(longBody.length)
+
+    // Revise long article
+    const longReviseRes = await app.request(`/api/articles/${longCreated.article.article_id}/revisions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: alice },
+      body: JSON.stringify({
+        body_md: `${longBody}\n\n## 尾声\n\n长文章修订同样支持。`,
+        message: '补充长文尾声章节',
+      }),
+    })
+    expect(longReviseRes.status).toBe(201)
+
+    // Fork long article with long body override
+    const bob = await loginDev(app, 1002, 'bob-long-fork')
+    const longForkRes = await app.request(`/api/articles/${longCreated.article.article_id}/fork`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bob },
+      body: JSON.stringify({
+        title: '长文章 Fork 派生版',
+        body_md: `${longBody}\n\n> Fork 补充说明。`,
+      }),
+    })
+    expect(longForkRes.status).toBe(201)
+
+    // Payloads exceeding 1 MB still get rejected with 413
     const oversized = await app.request('/api/articles', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: alice },
       body: JSON.stringify({
         title: '超大请求体测试',
         summary: '',
-        body_md: 'a'.repeat(70 * 1024),
+        body_md: 'a'.repeat(1100 * 1024),
         tags: [],
       }),
     })

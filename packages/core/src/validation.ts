@@ -123,18 +123,46 @@ const articleTagsSchema = z
   .max(5, '最多添加 5 个标签')
   .default([])
 
+export const ARTICLE_TITLE_MIN_LENGTH = 2
+export const ARTICLE_TITLE_MAX_LENGTH = 120
+export const ARTICLE_SUMMARY_MAX_LENGTH = 500
+export const ARTICLE_BODY_MIN_LENGTH = 1
+export const ARTICLE_BODY_MAX_LENGTH = 200_000
+export const ISSUE_BODY_MAX_LENGTH = 20_000
+
 export const createArticleSchema = z.object({
-  title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符'),
-  summary: z.string().trim().max(280, '摘要最多 280 个字符').default(''),
-  body_md: z.string().trim().min(20, '正文至少 20 个字符').max(20000, '正文最多 20000 个字符'),
+  title: z
+    .string()
+    .trim()
+    .min(ARTICLE_TITLE_MIN_LENGTH, `标题至少 ${ARTICLE_TITLE_MIN_LENGTH} 个字符`)
+    .max(ARTICLE_TITLE_MAX_LENGTH, `标题最多 ${ARTICLE_TITLE_MAX_LENGTH} 个字符`),
+  summary: z
+    .string()
+    .trim()
+    .max(ARTICLE_SUMMARY_MAX_LENGTH, `摘要最多 ${ARTICLE_SUMMARY_MAX_LENGTH} 个字符`)
+    .default(''),
+  body_md: z
+    .string()
+    .trim()
+    .min(ARTICLE_BODY_MIN_LENGTH, '正文不能为空')
+    .max(ARTICLE_BODY_MAX_LENGTH, `正文最多 ${ARTICLE_BODY_MAX_LENGTH} 个字符`),
   tags: articleTagsSchema,
   cover: articleCoverSchema.optional(),
 })
 
 export const forkArticleSchema = z
   .object({
-    title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符').optional(),
-    summary: z.string().trim().max(280, '摘要最多 280 个字符').optional(),
+    title: z
+      .string()
+      .trim()
+      .min(ARTICLE_TITLE_MIN_LENGTH, `标题至少 ${ARTICLE_TITLE_MIN_LENGTH} 个字符`)
+      .max(ARTICLE_TITLE_MAX_LENGTH, `标题最多 ${ARTICLE_TITLE_MAX_LENGTH} 个字符`)
+      .optional(),
+    summary: z
+      .string()
+      .trim()
+      .max(ARTICLE_SUMMARY_MAX_LENGTH, `摘要最多 ${ARTICLE_SUMMARY_MAX_LENGTH} 个字符`)
+      .optional(),
     tags: z
       .array(z.string().trim().min(1, '标签不能为空').max(20, '单个标签最多 20 个字符'))
       .max(5, '最多添加 5 个标签')
@@ -144,9 +172,22 @@ export const forkArticleSchema = z
   .optional()
 
 export const reviseArticleSchema = z.object({
-  title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符').optional(),
-  summary: z.string().trim().max(280, '摘要最多 280 个字符').optional(),
-  body_md: z.string().trim().min(20, '正文至少 20 个字符').max(20000, '正文最多 20000 个字符'),
+  title: z
+    .string()
+    .trim()
+    .min(ARTICLE_TITLE_MIN_LENGTH, `标题至少 ${ARTICLE_TITLE_MIN_LENGTH} 个字符`)
+    .max(ARTICLE_TITLE_MAX_LENGTH, `标题最多 ${ARTICLE_TITLE_MAX_LENGTH} 个字符`)
+    .optional(),
+  summary: z
+    .string()
+    .trim()
+    .max(ARTICLE_SUMMARY_MAX_LENGTH, `摘要最多 ${ARTICLE_SUMMARY_MAX_LENGTH} 个字符`)
+    .optional(),
+  body_md: z
+    .string()
+    .trim()
+    .min(ARTICLE_BODY_MIN_LENGTH, '正文不能为空')
+    .max(ARTICLE_BODY_MAX_LENGTH, `正文最多 ${ARTICLE_BODY_MAX_LENGTH} 个字符`),
   message: z.string().trim().min(1, '请填写修订说明').max(120, '修订说明最多 120 个字符'),
 })
 
@@ -170,11 +211,19 @@ export const issueKindSchema = z.enum(['issue', 'discussion'])
 export const openIssueSchema = z.object({
   kind: issueKindSchema.default('issue'),
   title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符'),
-  body_md: z.string().trim().min(1, '内容不能为空').max(5000, '内容最多 5000 个字符'),
+  body_md: z
+    .string()
+    .trim()
+    .min(1, '内容不能为空')
+    .max(ISSUE_BODY_MAX_LENGTH, `内容最多 ${ISSUE_BODY_MAX_LENGTH} 个字符`),
 })
 
 export const issueCommentSchema = z.object({
-  body_md: z.string().trim().min(1, '评论内容不能为空').max(5000, '评论内容最多 5000 个字符'),
+  body_md: z
+    .string()
+    .trim()
+    .min(1, '评论内容不能为空')
+    .max(ISSUE_BODY_MAX_LENGTH, `评论内容最多 ${ISSUE_BODY_MAX_LENGTH} 个字符`),
 })
 
 export const issueStateSchema = z.enum(['open', 'closed'])

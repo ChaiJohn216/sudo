@@ -62,6 +62,23 @@ describe('parseSafeMarkdown — XSS & anti-IP-tracking image safety', () => {
     })
     expect(serialized).not.toContain('"href":"javascript:')
   })
+
+  it('parses blockquotes, thematic breaks, and ordered lists cleanly for long-form Markdown previews', () => {
+    const md = [
+      '> 在终端里，`#` 是拥有最高权限的 `root`。',
+      '',
+      '---',
+      '',
+      '1. 绝不公关删帖',
+      '2. 绝不靠恶意举报捂嘴',
+    ].join('\n')
+
+    const blocks = parseSafeMarkdown(md)
+    expect(blocks.map((b) => b.type)).toEqual(['blockquote', 'hr', 'list'])
+    const listBlock = blocks[2]
+    expect(listBlock.type === 'list' && listBlock.ordered).toBe(true)
+    expect(listBlock.type === 'list' && listBlock.items).toHaveLength(2)
+  })
 })
 
 describe('verifyFromRawGitHub — browser direct CORS raw verification & backend cross-check', () => {

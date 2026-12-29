@@ -11,7 +11,9 @@ export type InlineToken =
 export type MarkdownBlock =
   | { type: 'heading'; level: 1 | 2 | 3; text: string }
   | { type: 'codeblock'; lang: string; code: string }
-  | { type: 'list'; items: InlineToken[][] }
+  | { type: 'list'; ordered?: boolean; items: InlineToken[][] }
+  | { type: 'blockquote'; inlines: InlineToken[] }
+  | { type: 'hr' }
   | { type: 'paragraph'; inlines: InlineToken[] }
 
 function parseSafeHttpUrl(raw: string): URL | null {
@@ -100,6 +102,13 @@ export function parseSafeMarkdown(markdown: string): MarkdownBlock[] {
       continue
     }
 
+    // Thematic break (---, ***, ___)
+    if (/^(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/.test(trimmed)) {
+      blocks.push({ type: 'hr' })
+      i++
+      continue
+    }
+
     // Headings
     const headingMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed)
     if (headingMatch) {
@@ -112,15 +121,31 @@ export function parseSafeMarkdown(markdown: string): MarkdownBlock[] {
       continue
     }
 
+    // Blockquote
+    if (/^>\s?/.test(trimmed)) {
+      const quoteLines: string[] = []
+      while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+        const inner = lines[i].trim().replace(/^>\s?/, '')
+        if (inner) quoteLines.push(inner)
+        i++
+      }
+      if (quoteLines.length > 0) {
+        blocks.push({ type: 'blockquote', inlines: parseInlineMarkdown(quoteLines.join(' ')) })
+      }
+      continue
+    }
+
     // Bullet or numbered list
     if (/^([-*]|\d+\.)\s+/.test(trimmed)) {
+      const ordered = /^\d+\.\s+/.test(trimmed)
+      const listRe = ordered ? /^\d+\.\s+/ : /^[-*]\s+/
       const items: InlineToken[][] = []
-      while (i < lines.length && /^([-*]|\d+\.)\s+/.test(lines[i].trim())) {
-        const text = lines[i].trim().replace(/^([-*]|\d+\.)\s+/, '')
+      while (i < lines.length && listRe.test(lines[i].trim())) {
+        const text = lines[i].trim().replace(listRe, '')
         items.push(parseInlineMarkdown(text))
         i++
       }
-      blocks.push({ type: 'list', items })
+      blocks.push({ type: 'list', ordered, items })
       continue
     }
 
@@ -130,7 +155,9 @@ export function parseSafeMarkdown(markdown: string): MarkdownBlock[] {
       i < lines.length &&
       lines[i].trim() !== '' &&
       !lines[i].trim().startsWith('```') &&
+      !/^(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/.test(lines[i].trim()) &&
       !/^#{1,3}\s+/.test(lines[i].trim()) &&
+      !/^>\s?/.test(lines[i].trim()) &&
       !/^([-*]|\d+\.)\s+/.test(lines[i].trim())
     ) {
       paraLines.push(lines[i].trim())
@@ -246,14 +273,30 @@ export function SafeMarkdown({ content, className = '' }: { content: string; cla
                 <code>{block.code}</code>
               </pre>
             )
-          case 'list':
+          case 'list': {
+            const ListTag = block.ordered ? 'ol' : 'ul'
             return (
-              <ul key={idx} className="list-disc space-y-1.5 pl-5">
+              <ListTag
+                key={idx}
+                className={block.ordered ? 'list-decimal space-y-1.5 pl-5' : 'list-disc space-y-1.5 pl-5'}
+              >
                 {block.items.map((item, j) => (
                   <li key={j}>{renderInlines(item)}</li>
                 ))}
-              </ul>
+              </ListTag>
             )
+          }
+          case 'blockquote':
+            return (
+              <blockquote
+                key={idx}
+                className="rounded-r-xl border-l-3 border-sky-500/60 bg-black/[0.03] py-2 pr-3 pl-3.5 text-neutral-700 dark:bg-white/[0.04] dark:text-neutral-300"
+              >
+                {renderInlines(block.inlines)}
+              </blockquote>
+            )
+          case 'hr':
+            return <hr key={idx} className="my-2 border-black/[0.08] dark:border-white/[0.1]" />
           case 'paragraph':
             return <p key={idx}>{renderInlines(block.inlines)}</p>
         }

@@ -1,10 +1,11 @@
-import type {
-  ActorSnapshot,
-  IssueKind,
-  IssueOpenState,
-  IssueState,
-  ReactionEmoji,
-  ReactionTargetType,
+import {
+  ISSUE_BODY_MAX_LENGTH,
+  type ActorSnapshot,
+  type IssueKind,
+  type IssueOpenState,
+  type IssueState,
+  type ReactionEmoji,
+  type ReactionTargetType,
 } from '@ireport/core'
 import {
   ArrowLeft,
@@ -354,7 +355,7 @@ export function IssueBoard({
             id="sudo-issue-comment-input"
             value={commentBody}
             onChange={(e) => setCommentBody(e.target.value)}
-            maxLength={5000}
+            maxLength={ISSUE_BODY_MAX_LENGTH}
             rows={3}
             placeholder="写下你的补充意见、复现步骤或反驳论据…"
             className="w-full resize-none rounded-2xl border border-black/12 bg-black/[0.03] px-3.5 py-2.5 text-[16px] leading-relaxed text-neutral-900 outline-none focus:border-sky-500 sm:text-sm dark:border-white/15 dark:bg-white/[0.06] dark:text-white"
@@ -454,7 +455,7 @@ export function IssueBoard({
           <textarea
             value={newBody}
             onChange={(e) => setNewBody(e.target.value)}
-            maxLength={5000}
+            maxLength={ISSUE_BODY_MAX_LENGTH}
             rows={4}
             aria-label={`${noun}正文`}
             placeholder="使用 Markdown 详细说明你的观点或证据…"
