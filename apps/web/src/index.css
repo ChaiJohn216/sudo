@@ -1,0 +1,67 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --tab-bar-accent: #0066cc;
+    color-scheme: light;
+  }
+
+  .dark {
+    --tab-bar-accent: #68b8ff;
+    color-scheme: dark;
+  }
+
+  html,
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    font-family:
+      -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", "Inter", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+    background-color: #e7effa;
+    color: #0f172a;
+  }
+
+  .dark html,
+  .dark body,
+  html.dark,
+  html.dark body {
+    background-color: #070b16;
+    color: #f1f5f9;
+  }
+}
+
+.ireport-aurora {
+  background:
+    radial-gradient(62% 45% at 12% 8%, rgba(56, 189, 248, 0.34), transparent 65%),
+    radial-gradient(58% 44% at 88% 12%, rgba(99, 102, 241, 0.28), transparent 64%),
+    radial-gradient(54% 48% at 78% 76%, rgba(16, 185, 129, 0.22), transparent 68%),
+    radial-gradient(55% 42% at 18% 82%, rgba(244, 114, 182, 0.16), transparent 66%),
+    linear-gradient(180deg, #ebf2fc 0%, #dce7f8 52%, #e8eef9 100%);
+}
+
+.dark .ireport-aurora {
+  background:
+    radial-gradient(60% 44% at 14% 8%, rgba(14, 165, 233, 0.32), transparent 64%),
+    radial-gradient(56% 42% at 88% 10%, rgba(99, 102, 241, 0.32), transparent 64%),
+    radial-gradient(55% 48% at 82% 78%, rgba(16, 185, 129, 0.22), transparent 68%),
+    radial-gradient(50% 40% at 15% 84%, rgba(192, 132, 252, 0.18), transparent 66%),
+    linear-gradient(180deg, #060a14 0%, #0b1224 52%, #070c18 100%);
+}
+
+.ireport-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.dark .ireport-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 32px 32px;
+}

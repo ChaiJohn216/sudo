@@ -1,0 +1,17 @@
+{
+  "name": "iReport · 去中心化极客公信力论坛",
+  "short_name": "iReport",
+  "description": "依托 GitHub 只增不减哈希链账本与社区共同投票的极客爆料与事实核查平台",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d1a",
+  "theme_color": "#0b1224",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

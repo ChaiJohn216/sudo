@@ -1,0 +1,29 @@
+{
+  "name": "ireport-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.18.0",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev:server": "pnpm --filter @ireport/server dev",
+    "dev:web": "pnpm --filter @ireport/web dev",
+    "build": "pnpm --filter @ireport/core build && pnpm --filter @ireport/web build && pnpm --filter @ireport/server build",
+    "typecheck": "pnpm --filter @ireport/core typecheck && pnpm --filter @ireport/server typecheck && pnpm --filter @ireport/web typecheck",
+    "test": "pnpm --filter @ireport/core build && pnpm --filter @ireport/core test && pnpm --filter @ireport/server test && pnpm --filter @ireport/web test",
+    "ledger:init": "tsx scripts/init-ledger.ts",
+    "ledger:tombstone": "tsx scripts/compliance-tombstone.ts",
+    "dev:seed": "tsx scripts/seed-dev-ledger.ts"
+  },
+  "dependencies": {
+    "@ireport/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.1"
+  }
+}

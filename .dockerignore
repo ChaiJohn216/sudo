@@ -1,0 +1,9 @@
+node_modules
+.git
+.local-ledger
+.superpowers
+.env
+.env.local
+apps/*/dist
+packages/*/dist
+*.log
