@@ -32,6 +32,7 @@ async function buildTestApp() {
     githubBranch: 'main',
     enableDevAuth: true,
     syncIntervalMs: 0,
+    weightPolicy: 'v1-uniform',
   }
   const app = createApp({ config, ledger })
   return { app, ledger, config }
@@ -63,6 +64,22 @@ describe('Server config & security guards', () => {
         LEDGER_MODE: 'local-git',
       }),
     ).toThrow(/ENABLE_DEV_AUTH/i)
+  })
+
+  it('validates WEIGHT_POLICY env var (defaults to v2-reputation, accepts v1-uniform, rejects unknown)', () => {
+    expect(loadConfig({ LEDGER_MODE: 'local-git' }).weightPolicy).toBe('v2-reputation')
+    expect(loadConfig({ LEDGER_MODE: 'local-git', WEIGHT_POLICY: '' }).weightPolicy).toBe(
+      'v2-reputation',
+    )
+    expect(
+      loadConfig({ LEDGER_MODE: 'local-git', WEIGHT_POLICY: 'v2-reputation' }).weightPolicy,
+    ).toBe('v2-reputation')
+    expect(
+      loadConfig({ LEDGER_MODE: 'local-git', WEIGHT_POLICY: 'v1-uniform' }).weightPolicy,
+    ).toBe('v1-uniform')
+    expect(() =>
+      loadConfig({ LEDGER_MODE: 'local-git', WEIGHT_POLICY: 'unknown-policy' }),
+    ).toThrow(/CONFIGURATION ERROR.*WEIGHT_POLICY/i)
   })
 
   it('rejects GitHub OAuth callback with missing or mismatched CSRF state cookie', async () => {

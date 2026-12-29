@@ -142,7 +142,12 @@ export function parseSafeMarkdown(markdown: string): MarkdownBlock[] {
   return blocks
 }
 
-function renderInlines(inlines: InlineToken[]) {
+export function renderInlineTokens(
+  inlines: InlineToken[],
+  options?: { stopLinkPropagation?: boolean; inlineImageCard?: boolean },
+) {
+  const stopProp = options?.stopLinkPropagation
+  const imageDisplay = options?.inlineImageCard ? 'my-1.5 inline-flex w-full' : 'my-2 flex'
   return inlines.map((tok, idx) => {
     switch (tok.type) {
       case 'text':
@@ -169,6 +174,7 @@ function renderInlines(inlines: InlineToken[]) {
             href={tok.href}
             target="_blank"
             rel="noopener noreferrer nofollow"
+            onClick={stopProp ? (e) => e.stopPropagation() : undefined}
             className="inline-flex items-center gap-0.5 font-medium text-sky-600 underline decoration-sky-500/40 underline-offset-2 hover:text-sky-500 dark:text-sky-400"
           >
             {tok.label}
@@ -182,7 +188,8 @@ function renderInlines(inlines: InlineToken[]) {
             href={tok.href}
             target="_blank"
             rel="noopener noreferrer nofollow"
-            className="my-2 flex items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-900 no-underline transition hover:bg-amber-500/15 dark:text-amber-200"
+            onClick={stopProp ? (e) => e.stopPropagation() : undefined}
+            className={`${imageDisplay} items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-900 no-underline transition hover:bg-amber-500/15 dark:text-amber-200`}
           >
             <span className="flex min-w-0 items-center gap-2">
               <ShieldAlert className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -198,6 +205,10 @@ function renderInlines(inlines: InlineToken[]) {
         )
     }
   })
+}
+
+function renderInlines(inlines: InlineToken[]) {
+  return renderInlineTokens(inlines)
 }
 
 export function SafeMarkdown({ content, className = '' }: { content: string; className?: string }) {

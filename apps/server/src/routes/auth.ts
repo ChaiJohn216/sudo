@@ -17,6 +17,48 @@ import {
   verifySessionToken,
 } from '../auth/session.js'
 import type { ServerConfig } from '../config.js'
+import type { LedgerService } from '../ledger/store.js'
+
+export interface VoteWeightDto {
+  policy_id: string
+  policy_label: string
+  weight: number
+  breakdown: Record<string, number>
+}
+
+export function buildAuthMePayload(
+  config: ServerConfig,
+  ledger: LedgerService,
+  cookieHeader: string | undefined,
+) {
+  const cookies = parseCookieHeader(cookieHeader)
+  const user = verifySessionToken(cookies[SESSION_COOKIE_NAME], config.sessionSecret)
+  let vote_weight: VoteWeightDto | null = null
+  if (user) {
+    const policy = ledger.getWeightPolicy()
+    const state = ledger.getState()
+    const attestations = state.attestationsByUser[user.github_id] ?? []
+    const computed = policy.computeWeight({
+      actor: user,
+      attestations,
+      targetId: 'session',
+      voteTimestamp: new Date().toISOString(),
+    })
+    vote_weight = {
+      policy_id: policy.id,
+      policy_label: policy.label,
+      weight: computed.weight,
+      breakdown: computed.breakdown,
+    }
+  }
+  return {
+    user,
+    vote_weight,
+    oauthConfigured: Boolean(config.githubClientId && config.githubClientSecret),
+    devAuthEnabled: config.enableDevAuth && config.nodeEnv !== 'production',
+    devPersonas: config.enableDevAuth && config.nodeEnv !== 'production' ? DEV_PERSONAS : [],
+  }
+}
 
 const devLoginSchema = z.object({
   github_id: z.number().int().positive(),
@@ -27,19 +69,16 @@ const devLoginSchema = z.object({
   github_followers: z.number().int().min(0).optional(),
 })
 
-export function createAuthRoutes(config: ServerConfig, fetchImpl?: typeof fetch) {
+export function createAuthRoutes(
+  config: ServerConfig,
+  ledger: LedgerService,
+  fetchImpl?: typeof fetch,
+) {
   const auth = new Hono()
   const isSecure = config.nodeEnv === 'production' || config.publicOrigin.startsWith('https://')
 
   auth.get('/me', (c) => {
-    const cookies = parseCookieHeader(c.req.header('cookie'))
-    const user = verifySessionToken(cookies[SESSION_COOKIE_NAME], config.sessionSecret)
-    return c.json({
-      user,
-      oauthConfigured: Boolean(config.githubClientId && config.githubClientSecret),
-      devAuthEnabled: config.enableDevAuth && config.nodeEnv !== 'production',
-      devPersonas: config.enableDevAuth && config.nodeEnv !== 'production' ? DEV_PERSONAS : [],
-    })
+    return c.json(buildAuthMePayload(config, ledger, c.req.header('cookie')))
   })
 
   auth.get('/github', (c) => {

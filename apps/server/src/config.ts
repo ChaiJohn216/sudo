@@ -1,5 +1,7 @@
 import path from 'node:path'
 
+export type WeightPolicyId = 'v2-reputation' | 'v1-uniform'
+
 export interface ServerConfig {
   nodeEnv: 'development' | 'production' | 'test'
   port: number
@@ -15,6 +17,7 @@ export interface ServerConfig {
   githubClientSecret?: string
   enableDevAuth: boolean
   syncIntervalMs: number
+  weightPolicy: WeightPolicyId
   staticDir?: string
 }
 
@@ -67,6 +70,16 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`CONFIGURATION ERROR: PORT must be <= 65535, got ${port}`)
   }
   const syncIntervalMs = parseStrictInt(env.LEDGER_SYNC_INTERVAL_MS, 30000, 'LEDGER_SYNC_INTERVAL_MS', 0)
+  const rawWeightPolicy = (env.WEIGHT_POLICY ?? '').trim()
+  let weightPolicy: WeightPolicyId = 'v2-reputation'
+  if (rawWeightPolicy !== '') {
+    if (rawWeightPolicy !== 'v2-reputation' && rawWeightPolicy !== 'v1-uniform') {
+      throw new Error(
+        `CONFIGURATION ERROR: WEIGHT_POLICY must be "v2-reputation" or "v1-uniform", got "${rawWeightPolicy}"`,
+      )
+    }
+    weightPolicy = rawWeightPolicy
+  }
   const publicOrigin = (env.PUBLIC_ORIGIN ?? `http://localhost:${port}`).replace(/\/$/, '')
   const localLedgerDir = path.resolve(env.LOCAL_LEDGER_DIR ?? '.local-ledger')
 
@@ -85,6 +98,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     githubClientSecret: env.GITHUB_CLIENT_SECRET,
     enableDevAuth,
     syncIntervalMs,
+    weightPolicy,
     staticDir: env.STATIC_DIR ? path.resolve(env.STATIC_DIR) : undefined,
   }
 }

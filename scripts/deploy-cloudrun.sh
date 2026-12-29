@@ -4,7 +4,7 @@ set -euo pipefail
 # One-click Google Cloud Run deployment for iReport
 # Required env vars:
 #   GCP_PROJECT_ID        - Google Cloud project ID
-#   GITHUB_LEDGER_OWNER   - GitHub owner/org of the public ireport-ledger repo
+#   GITHUB_LEDGER_OWNER   - GitHub owner/org of the public sudo-ledger repo
 #   GITHUB_CLIENT_ID      - GitHub OAuth App Client ID
 #
 # Secrets (choose ONE of the following):
@@ -20,7 +20,7 @@ set -euo pipefail
 
 GCP_REGION="${GCP_REGION:-asia-east1}"
 CLOUD_RUN_SERVICE="${CLOUD_RUN_SERVICE:-ireport}"
-GITHUB_LEDGER_REPO="${GITHUB_LEDGER_REPO:-ireport-ledger}"
+GITHUB_LEDGER_REPO="${GITHUB_LEDGER_REPO:-sudo-ledger}"
 GITHUB_LEDGER_BRANCH="${GITHUB_LEDGER_BRANCH:-main}"
 USE_SECRET_MANAGER="${USE_SECRET_MANAGER:-false}"
 

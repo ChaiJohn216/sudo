@@ -77,3 +77,161 @@ export const disputeVoteSchema = z.object({
   decision: z.enum(['sustain', 'reject']),
   reason: z.string().trim().max(300, '表决理由最多 300 个字符').optional(),
 })
+
+function countGraphemes(input: string): number {
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    let count = 0
+    for (const _ of segmenter.segment(input)) {
+      count++
+    }
+    return count
+  }
+  return Array.from(input).length
+}
+
+export const coverPaletteSchema = z.enum([
+  'aurora',
+  'sunset',
+  'mint',
+  'grape',
+  'ocean',
+  'peach',
+  'mono',
+  'neon',
+])
+
+export const coverLayoutSchema = z.enum(['title', 'quote', 'code'])
+
+export const articleCoverSchema = z.object({
+  palette: coverPaletteSchema,
+  emoji: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z
+      .string()
+      .trim()
+      .refine((s) => countGraphemes(s) <= 2, {
+        message: '封面表情最多 2 个字素',
+      })
+      .optional(),
+  ),
+  layout: coverLayoutSchema,
+})
+
+const articleTagsSchema = z
+  .array(z.string().trim().min(1, '标签不能为空').max(20, '单个标签最多 20 个字符'))
+  .max(5, '最多添加 5 个标签')
+  .default([])
+
+export const createArticleSchema = z.object({
+  title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符'),
+  summary: z.string().trim().max(280, '摘要最多 280 个字符').default(''),
+  body_md: z.string().trim().min(20, '正文至少 20 个字符').max(20000, '正文最多 20000 个字符'),
+  tags: articleTagsSchema,
+  cover: articleCoverSchema.optional(),
+})
+
+export const forkArticleSchema = z
+  .object({
+    title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符').optional(),
+    summary: z.string().trim().max(280, '摘要最多 280 个字符').optional(),
+    tags: z
+      .array(z.string().trim().min(1, '标签不能为空').max(20, '单个标签最多 20 个字符'))
+      .max(5, '最多添加 5 个标签')
+      .optional(),
+    cover: articleCoverSchema.optional(),
+  })
+  .optional()
+
+export const reviseArticleSchema = z.object({
+  title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符').optional(),
+  summary: z.string().trim().max(280, '摘要最多 280 个字符').optional(),
+  body_md: z.string().trim().min(20, '正文至少 20 个字符').max(20000, '正文最多 20000 个字符'),
+  message: z.string().trim().min(1, '请填写修订说明').max(120, '修订说明最多 120 个字符'),
+})
+
+export const starArticleSchema = z.object({
+  starred: z.boolean(),
+})
+
+export const articleVoteStanceSchema = z.enum(['up', 'down', 'none'])
+
+export const voteArticleSchema = z.object({
+  stance: articleVoteStanceSchema,
+})
+
+export const articleVotedPayloadSchema = z.object({
+  article_id: z.string().trim().min(1, 'article_id 不能为空'),
+  stance: articleVoteStanceSchema,
+})
+
+export const issueKindSchema = z.enum(['issue', 'discussion'])
+
+export const openIssueSchema = z.object({
+  kind: issueKindSchema.default('issue'),
+  title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符'),
+  body_md: z.string().trim().min(1, '内容不能为空').max(5000, '内容最多 5000 个字符'),
+})
+
+export const issueCommentSchema = z.object({
+  body_md: z.string().trim().min(1, '评论内容不能为空').max(5000, '评论内容最多 5000 个字符'),
+})
+
+export const issueStateSchema = z.enum(['open', 'closed'])
+
+export const issueStateChangeSchema = z.object({
+  state: issueStateSchema,
+})
+
+export const annotationStanceSchema = z.enum(['agree', 'argue'])
+
+export const annotateSentenceSchema = z.object({
+  revision_seq: z.number().int().positive('revision_seq 必须为正整数'),
+  sentence_index: z.number().int().min(0, 'sentence_index 必须为非负整数'),
+  sentence_hash: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f]{16}$/, 'sentence_hash 必须为 16 位小写十六进制哈希'),
+  stance: annotationStanceSchema,
+  reason: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().trim().max(500, '评议理由最多 500 个字符').optional(),
+  ),
+})
+
+export const replyCommentSchema = z.object({
+  reply_to_id: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z
+      .string()
+      .trim()
+      .regex(/^rep_\d+$/, 'reply_to_id 格式必须为 rep_<序号>')
+      .optional(),
+  ),
+  body_md: z.string().trim().min(1, '回复内容不能为空').max(1000, '回复内容最多 1000 个字符'),
+})
+
+export const reactionTargetTypeSchema = z.enum([
+  'annotation',
+  'reply',
+  'issue',
+  'issue_comment',
+])
+
+export const reactionEmojiSchema = z.enum([
+  '+1',
+  '-1',
+  'laugh',
+  'hooray',
+  'confused',
+  'heart',
+  'rocket',
+  'eyes',
+])
+
+export const toggleReactionSchema = z.object({
+  target_type: reactionTargetTypeSchema,
+  target_id: z.string().trim().min(1, 'target_id 不能为空').max(64),
+  emoji: reactionEmojiSchema,
+  active: z.boolean(),
+})

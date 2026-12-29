@@ -1,7 +1,7 @@
 {
-  "name": "iReport · 去中心化极客公信力论坛",
-  "short_name": "iReport",
-  "description": "依托 GitHub 只增不减哈希链账本与社区共同投票的极客爆料与事实核查平台",
+  "name": "#Sudo · 做自己话语权的管理员",
+  "short_name": "#Sudo",
+  "description": "做自己话语权的管理员 — 基于 GitHub 不可篡改哈希链账本与逐句评议荧光笔的极客 Markdown 文章社区",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#090d1a",

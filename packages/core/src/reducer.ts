@@ -4,21 +4,36 @@ import {
   getEntryEffectiveHash,
   isRedactedStub,
   type AddendumRecord,
+  type AnnotationState,
+  type ArticleState,
   type DisputeReasonCode,
   type DisputeState,
   type DisputeStatus,
   type DisputeVoteRecord,
   type GenesisBlock,
   type IdentityAttestation,
+  type IssueCommentState,
+  type IssueState,
   type LedgerEntry,
   type LedgerState,
+  type ReactionEmoji,
+  type ReactionSummary,
+  type ReplyState,
   type ReportState,
+  type RevisionRecord,
+  type SentenceAggregate,
+  type StickerSeed,
   type TombstoneInfo,
   type VoteRecord,
 } from './types.js'
 import { UniformWeightPolicy, type WeightPolicy } from './weights.js'
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+function round4(n: number): number {
+  const r = Number(n.toFixed(4))
+  return r === 0 ? 0 : r
+}
 
 function computeDisputeStatus(
   sustainWeight: number,
@@ -50,6 +65,17 @@ export function reduceLedger(
   const disputesById: Record<string, DisputeState> = {}
   const attestationsByUser: Record<number, IdentityAttestation[]> = {}
   const tombstonesByTargetSeq: Record<number, TombstoneInfo> = {}
+
+  const articlesById: Record<string, ArticleState> = {}
+  const articleOrder: string[] = []
+  const annotationsById: Record<string, AnnotationState> = {}
+  const repliesById: Record<string, ReplyState> = {}
+  const issuesById: Record<string, IssueState> = {}
+  const issueCommentsById: Record<string, IssueCommentState> = {}
+  const sentenceAggregates: Record<string, Record<string, SentenceAggregate>> = {}
+
+  const starsByArticle = new Map<string, Set<number>>()
+  const reactionsByTarget = new Map<string, Map<ReactionEmoji, Map<number, StickerSeed>>>()
 
   const authorizedMaintainerIds = new Set(genesis.compliance_maintainers.map((m) => m.github_id))
 
@@ -252,6 +278,450 @@ export function reduceLedger(
         break
       }
 
+      case 'article.created': {
+        const p = entry.payload
+        const title =
+          redacted && tombstone?.redacted_fields.includes('title')
+            ? REDACTED_PLACEHOLDER
+            : p.title
+        const summary =
+          redacted && tombstone?.redacted_fields.includes('summary')
+            ? REDACTED_PLACEHOLDER
+            : p.summary
+        const body_md =
+          redacted && tombstone?.redacted_fields.includes('body_md')
+            ? REDACTED_PLACEHOLDER
+            : p.body_md
+        const tags =
+          redacted && tombstone?.redacted_fields.includes('tags') ? [] : [...p.tags]
+
+        const initialRevision: RevisionRecord = {
+          seq: entry.seq,
+          event_hash: hash,
+          timestamp: entry.timestamp,
+          title,
+          summary,
+          body_md,
+          message: '初始发布',
+          redacted: redacted || undefined,
+          tombstoneNote: tombstone?.public_note,
+        }
+
+        const article: ArticleState = {
+          article_id: p.article_id,
+          seq: entry.seq,
+          event_hash: hash,
+          author: entry.actor,
+          title,
+          summary,
+          tags,
+          cover: p.cover ? { ...p.cover } : undefined,
+          forked_from: p.forked_from ? { ...p.forked_from } : undefined,
+          revisions: [initialRevision],
+          latest_revision_seq: entry.seq,
+          star_count: 0,
+          starredBy: [],
+          votesByUser: {},
+          vote_up_weight: 0,
+          vote_down_weight: 0,
+          vote_up_count: 0,
+          vote_down_count: 0,
+          vote_score: 0,
+          fork_ids: [],
+          issue_ids: [],
+          annotation_ids: [],
+          annotation_count: 0,
+          reply_count: 0,
+          created_at: entry.timestamp,
+          updated_at: entry.timestamp,
+          status: redacted ? 'redacted' : 'active',
+          tombstone,
+        }
+        articlesById[p.article_id] = article
+        articleOrder.push(p.article_id)
+        sentenceAggregates[p.article_id] = {}
+        starsByArticle.set(p.article_id, new Set())
+
+        if (p.forked_from) {
+          const sourceArticle = articlesById[p.forked_from.article_id]
+          if (sourceArticle) {
+            sourceArticle.fork_ids.push(p.article_id)
+          }
+        }
+        break
+      }
+
+      case 'article.revised': {
+        const p = entry.payload
+        const article = articlesById[p.article_id]
+        if (!article) break
+        if (entry.actor.github_id !== article.author.github_id) break
+        if (article.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+
+        const nextTitle =
+          p.title !== undefined
+            ? redacted && tombstone?.redacted_fields.includes('title')
+              ? REDACTED_PLACEHOLDER
+              : p.title
+            : article.title
+        const nextSummary =
+          p.summary !== undefined
+            ? redacted && tombstone?.redacted_fields.includes('summary')
+              ? REDACTED_PLACEHOLDER
+              : p.summary
+            : article.summary
+        const nextBody =
+          redacted && tombstone?.redacted_fields.includes('body_md')
+            ? REDACTED_PLACEHOLDER
+            : p.body_md
+        const nextMessage =
+          redacted && tombstone?.redacted_fields.includes('message')
+            ? REDACTED_PLACEHOLDER
+            : p.message
+
+        article.revisions.push({
+          seq: entry.seq,
+          event_hash: hash,
+          timestamp: entry.timestamp,
+          title: nextTitle,
+          summary: nextSummary,
+          body_md: nextBody,
+          message: nextMessage,
+          redacted: redacted || undefined,
+          tombstoneNote: tombstone?.public_note,
+        })
+        article.title = nextTitle
+        article.summary = nextSummary
+        article.latest_revision_seq = entry.seq
+        article.updated_at = entry.timestamp
+        break
+      }
+
+      case 'article.starred': {
+        const p = entry.payload
+        const article = articlesById[p.article_id]
+        if (!article) break
+        if (article.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+
+        let starSet = starsByArticle.get(p.article_id)
+        if (!starSet) {
+          starSet = new Set()
+          starsByArticle.set(p.article_id, starSet)
+        }
+        if (p.starred) {
+          starSet.add(entry.actor.github_id)
+        } else {
+          starSet.delete(entry.actor.github_id)
+        }
+        article.starredBy = Array.from(starSet)
+        article.star_count = starSet.size
+        break
+      }
+
+      case 'article.voted': {
+        const p = entry.payload
+        const article = articlesById[p.article_id]
+        if (!article) break
+        if (article.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+        if (article.status === 'redacted' && !article.tombstone) break
+        if (entry.actor.github_id === article.author.github_id) break
+
+        const uid = entry.actor.github_id
+        if (p.stance === 'none') {
+          delete article.votesByUser[uid]
+        } else {
+          const userAttestations = attestationsByUser[uid] ?? []
+          const { weight, breakdown } = policy.computeWeight({
+            actor: entry.actor,
+            attestations: userAttestations,
+            targetId: p.article_id,
+            voteTimestamp: entry.timestamp,
+          })
+          article.votesByUser[uid] = {
+            seq: entry.seq,
+            event_hash: hash,
+            timestamp: entry.timestamp,
+            actor_github_id: uid,
+            stance: p.stance,
+            weight,
+            weightBreakdown: breakdown,
+          }
+        }
+
+        let upWeight = 0
+        let downWeight = 0
+        let upCount = 0
+        let downCount = 0
+        for (const v of Object.values(article.votesByUser)) {
+          if (v.stance === 'up') {
+            upWeight += v.weight
+            upCount++
+          } else if (v.stance === 'down') {
+            downWeight += v.weight
+            downCount++
+          }
+        }
+        article.vote_up_weight = round4(upWeight)
+        article.vote_down_weight = round4(downWeight)
+        article.vote_up_count = upCount
+        article.vote_down_count = downCount
+        article.vote_score = round4(upWeight - downWeight)
+        break
+      }
+
+      case 'issue.opened': {
+        const p = entry.payload
+        const article = articlesById[p.article_id]
+        if (!article) break
+        if (article.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+
+        const title =
+          redacted && tombstone?.redacted_fields.includes('title')
+            ? REDACTED_PLACEHOLDER
+            : p.title
+        const body_md =
+          redacted && tombstone?.redacted_fields.includes('body_md')
+            ? REDACTED_PLACEHOLDER
+            : p.body_md
+
+        const issue: IssueState = {
+          issue_id: p.issue_id,
+          article_id: p.article_id,
+          kind: p.kind,
+          title,
+          body_md,
+          author: entry.actor,
+          timestamp: entry.timestamp,
+          seq: entry.seq,
+          event_hash: hash,
+          state: 'open',
+          comments: [],
+          reactions: {},
+          updated_at: entry.timestamp,
+          redacted: redacted || undefined,
+          tombstoneNote: tombstone?.public_note,
+        }
+        issuesById[p.issue_id] = issue
+        article.issue_ids.push(p.issue_id)
+        break
+      }
+
+      case 'issue.commented': {
+        const p = entry.payload
+        const issue = issuesById[p.issue_id]
+        if (!issue) break
+        const article = articlesById[issue.article_id]
+        if (article?.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+
+        const body_md =
+          redacted && tombstone?.redacted_fields.includes('body_md')
+            ? REDACTED_PLACEHOLDER
+            : p.body_md
+
+        const comment: IssueCommentState = {
+          comment_id: p.comment_id,
+          issue_id: p.issue_id,
+          body_md,
+          author: entry.actor,
+          timestamp: entry.timestamp,
+          seq: entry.seq,
+          event_hash: hash,
+          reactions: {},
+          redacted: redacted || undefined,
+          tombstoneNote: tombstone?.public_note,
+        }
+        issue.comments.push(comment)
+        issueCommentsById[p.comment_id] = comment
+        issue.updated_at = entry.timestamp
+        break
+      }
+
+      case 'issue.state_changed': {
+        const p = entry.payload
+        const issue = issuesById[p.issue_id]
+        if (!issue) break
+        const article = articlesById[issue.article_id]
+        if (article?.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+        const uid = entry.actor.github_id
+        if (uid !== issue.author.github_id && uid !== article?.author.github_id) break
+
+        issue.state = p.state
+        issue.updated_at = entry.timestamp
+        break
+      }
+
+      case 'sentence.annotated': {
+        const p = entry.payload
+        const article = articlesById[p.article_id]
+        if (!article) break
+        if (article.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+        if (!article.revisions.some((r) => r.seq === p.revision_seq)) break
+
+        const sentence_text =
+          redacted && tombstone?.redacted_fields.includes('sentence_text')
+            ? REDACTED_PLACEHOLDER
+            : p.sentence_text
+        const reason =
+          p.reason !== undefined
+            ? redacted && tombstone?.redacted_fields.includes('reason')
+              ? REDACTED_PLACEHOLDER
+              : p.reason
+            : undefined
+
+        const uid = entry.actor.github_id
+        const userAttestations = attestationsByUser[uid] ?? []
+        const { weight } = policy.computeWeight({
+          actor: entry.actor,
+          attestations: userAttestations,
+          targetId: p.article_id,
+          voteTimestamp: entry.timestamp,
+        })
+
+        const ann: AnnotationState = {
+          annotation_id: p.annotation_id,
+          article_id: p.article_id,
+          revision_seq: p.revision_seq,
+          sentence_index: p.sentence_index,
+          sentence_hash: p.sentence_hash,
+          sentence_text,
+          stance: p.stance,
+          reason,
+          author: entry.actor,
+          timestamp: entry.timestamp,
+          seq: entry.seq,
+          event_hash: hash,
+          weight,
+          reply_ids: [],
+          reactions: {},
+          redacted: redacted || undefined,
+          tombstoneNote: tombstone?.public_note,
+        }
+        annotationsById[p.annotation_id] = ann
+        article.annotation_ids.push(p.annotation_id)
+        article.annotation_count++
+
+        let byHash = sentenceAggregates[p.article_id]
+        if (!byHash) {
+          byHash = {}
+          sentenceAggregates[p.article_id] = byHash
+        }
+        let agg = byHash[p.sentence_hash]
+        if (!agg) {
+          agg = {
+            article_id: p.article_id,
+            sentence_hash: p.sentence_hash,
+            agree: 0,
+            argue: 0,
+            agreeWeight: 0,
+            argueWeight: 0,
+            agreeRatio: null,
+            annotation_count: 0,
+            comment_count: 0,
+            annotation_ids: [],
+          }
+          byHash[p.sentence_hash] = agg
+        }
+        if (p.stance === 'agree') {
+          agg.agree++
+          agg.agreeWeight = round4(agg.agreeWeight + weight)
+        } else if (p.stance === 'argue') {
+          agg.argue++
+          agg.argueWeight = round4(agg.argueWeight + weight)
+        }
+        agg.annotation_count++
+        agg.comment_count++
+        agg.annotation_ids.push(p.annotation_id)
+        const totalWeight = agg.agreeWeight + agg.argueWeight
+        agg.agreeRatio = totalWeight > 0 ? round4(agg.agreeWeight / totalWeight) : null
+        break
+      }
+
+      case 'comment.replied': {
+        const p = entry.payload
+        const ann = annotationsById[p.annotation_id]
+        if (!ann) break
+        const article = articlesById[ann.article_id]
+        if (!article) break
+        if (article.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+
+        if (p.reply_to_id !== undefined) {
+          const parentReply = repliesById[p.reply_to_id]
+          if (!parentReply || parentReply.annotation_id !== p.annotation_id) break
+        }
+
+        const body_md =
+          redacted && tombstone?.redacted_fields.includes('body_md')
+            ? REDACTED_PLACEHOLDER
+            : p.body_md
+
+        const reply: ReplyState = {
+          reply_id: p.reply_id,
+          annotation_id: p.annotation_id,
+          reply_to_id: p.reply_to_id,
+          body_md,
+          article_id: ann.article_id,
+          author: entry.actor,
+          timestamp: entry.timestamp,
+          seq: entry.seq,
+          event_hash: hash,
+          reactions: {},
+          redacted: redacted || undefined,
+          tombstoneNote: tombstone?.public_note,
+        }
+        repliesById[p.reply_id] = reply
+        ann.reply_ids.push(p.reply_id)
+        article.reply_count++
+
+        const agg = sentenceAggregates[ann.article_id]?.[ann.sentence_hash]
+        if (agg) {
+          agg.comment_count++
+        }
+        break
+      }
+
+      case 'reaction.toggled': {
+        const p = entry.payload
+        let targetArticleId: string | undefined
+        if (p.target_type === 'annotation') {
+          targetArticleId = annotationsById[p.target_id]?.article_id
+        } else if (p.target_type === 'reply') {
+          targetArticleId = repliesById[p.target_id]?.article_id
+        } else if (p.target_type === 'issue') {
+          targetArticleId = issuesById[p.target_id]?.article_id
+        } else if (p.target_type === 'issue_comment') {
+          const ic = issueCommentsById[p.target_id]
+          if (ic) targetArticleId = issuesById[ic.issue_id]?.article_id
+        }
+        if (!targetArticleId) break
+        const targetArticle = articlesById[targetArticleId]
+        if (targetArticle?.tombstone && entry.seq > targetArticle.tombstone.tombstone_seq) break
+
+        const targetKey = `${p.target_type}:${p.target_id}`
+        let byEmoji = reactionsByTarget.get(targetKey)
+        if (!byEmoji) {
+          byEmoji = new Map()
+          reactionsByTarget.set(targetKey, byEmoji)
+        }
+        let byUser = byEmoji.get(p.emoji)
+        if (!byUser) {
+          byUser = new Map()
+          byEmoji.set(p.emoji, byUser)
+        }
+        const uid = entry.actor.github_id
+        if (p.active) {
+          byUser.delete(uid)
+          byUser.set(uid, {
+            emoji: p.emoji,
+            seedHex: hash,
+            seq: entry.seq,
+            user_id: uid,
+          })
+        } else {
+          byUser.delete(uid)
+        }
+        break
+      }
+
       default:
         break
     }
@@ -333,6 +803,36 @@ export function reduceLedger(
     }
   }
 
+  // Materialize reaction summaries (last-write-wins per user+target+emoji, chronological sticker seeds)
+  const materializeReactionSummary = (targetKey: string): ReactionSummary => {
+    const byEmoji = reactionsByTarget.get(targetKey)
+    if (!byEmoji) return {}
+    const summary: ReactionSummary = {}
+    for (const [emoji, byUser] of byEmoji.entries()) {
+      if (byUser.size === 0) continue
+      const stickers = Array.from(byUser.values()).sort((a, b) => a.seq - b.seq)
+      summary[emoji] = {
+        count: stickers.length,
+        users: stickers.map((s) => s.user_id),
+        stickers,
+      }
+    }
+    return summary
+  }
+
+  for (const [id, ann] of Object.entries(annotationsById)) {
+    ann.reactions = materializeReactionSummary(`annotation:${id}`)
+  }
+  for (const [id, reply] of Object.entries(repliesById)) {
+    reply.reactions = materializeReactionSummary(`reply:${id}`)
+  }
+  for (const [id, issue] of Object.entries(issuesById)) {
+    issue.reactions = materializeReactionSummary(`issue:${id}`)
+  }
+  for (const [id, comment] of Object.entries(issueCommentsById)) {
+    comment.reactions = materializeReactionSummary(`issue_comment:${id}`)
+  }
+
   const lastEntry = entries[entries.length - 1]
   return {
     genesis,
@@ -345,6 +845,13 @@ export function reduceLedger(
     disputesById,
     attestationsByUser,
     tombstonesByTargetSeq,
+    articlesById,
+    articleOrder,
+    annotationsById,
+    repliesById,
+    issuesById,
+    issueCommentsById,
+    sentenceAggregates,
   }
 }
 

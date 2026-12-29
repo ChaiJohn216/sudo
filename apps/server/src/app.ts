@@ -6,7 +6,8 @@ import { bodyLimit } from 'hono/body-limit'
 import type { ServerConfig } from './config.js'
 import type { LedgerService } from './ledger/store.js'
 import { MemoryRateLimiter } from './middleware/rate-limit.js'
-import { createAuthRoutes } from './routes/auth.js'
+import { createArticleRoutes } from './routes/articles.js'
+import { buildAuthMePayload, createAuthRoutes } from './routes/auth.js'
 import { createChainRoutes } from './routes/chain.js'
 import { createReportRoutes } from './routes/reports.js'
 
@@ -60,8 +61,12 @@ export function createApp(deps: {
     await next()
   })
 
-  app.route('/api/auth', createAuthRoutes(deps.config, deps.fetchImpl))
+  app.route('/api/auth', createAuthRoutes(deps.config, deps.ledger, deps.fetchImpl))
+  app.get('/api/me', (c) =>
+    c.json(buildAuthMePayload(deps.config, deps.ledger, c.req.header('cookie'))),
+  )
   app.route('/api', createChainRoutes(deps.config, deps.ledger, rateLimiter))
+  app.route('/api', createArticleRoutes(deps.config, deps.ledger, rateLimiter))
   app.route('/api', createReportRoutes(deps.config, deps.ledger, rateLimiter))
 
   // Serve built SPA static bundle when present (cache index.html once at startup)

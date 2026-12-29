@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
+import { getWeightPolicy } from '@ireport/core'
 import { createApp } from './app.js'
 import { loadConfig } from './config.js'
 import { GitHubLedgerStore } from './ledger/github-store.js'
@@ -39,6 +40,7 @@ async function main() {
 
   const ledger = new LedgerService(store, {
     syncIntervalMs: config.syncIntervalMs,
+    weightPolicy: getWeightPolicy(config.weightPolicy),
   })
   await ledger.init()
 

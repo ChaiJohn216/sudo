@@ -55,7 +55,7 @@ export function AuthSheet({
           连接 GitHub 极客身份
         </GlassDialogTitle>
         <GlassDialogDescription className="mt-1 text-xs leading-relaxed">
-          iReport 仅读取公开 GitHub 资料用于链上签名归属与防刷限流，登录完成后立即丢弃 OAuth Token，绝不获取仓库写权限。
+          #Sudo 仅读取公开 GitHub 资料用于链上签名归属与防刷限流，登录完成后立即丢弃 OAuth Token，绝不获取仓库写权限。
         </GlassDialogDescription>
 
         <div className="mt-4 space-y-3">
@@ -80,7 +80,7 @@ export function AuthSheet({
             <div className="space-y-2 pt-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
                 <Sparkles className="size-3.5 text-indigo-500" />
-                本地开发体验账号（可快速切换多用户投票测试）
+                本地开发体验账号（可快速切换多用户互动测试）
               </div>
               <div className="space-y-2">
                 {authInfo.devPersonas.map((p) => (

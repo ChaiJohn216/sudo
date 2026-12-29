@@ -1,0 +1,21 @@
+@keyframes sudo-cursor-blink {
+  0%,
+  52% {
+    opacity: 1;
+  }
+  54%,
+  100% {
+    opacity: 0.18;
+  }
+}
+
+.sudo-logo-cursor {
+  animation: sudo-cursor-blink 1.15s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sudo-logo-cursor {
+    animation: none;
+    opacity: 1;
+  }
+}

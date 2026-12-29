@@ -142,6 +142,134 @@ export interface IdentityAttestedPayload {
   expires_at: string
 }
 
+export type CoverPalette =
+  | 'aurora'
+  | 'sunset'
+  | 'mint'
+  | 'grape'
+  | 'ocean'
+  | 'peach'
+  | 'mono'
+  | 'neon'
+
+export const COVER_PALETTES = [
+  'aurora',
+  'sunset',
+  'mint',
+  'grape',
+  'ocean',
+  'peach',
+  'mono',
+  'neon',
+] as const satisfies readonly CoverPalette[]
+
+export type CoverLayout = 'title' | 'quote' | 'code'
+
+export const COVER_LAYOUTS = ['title', 'quote', 'code'] as const satisfies readonly CoverLayout[]
+
+export interface ArticleCover {
+  palette: CoverPalette
+  emoji?: string
+  layout: CoverLayout
+}
+
+export interface ForkedFromRef {
+  article_id: string
+  revision_seq: number
+}
+
+export type IssueKind = 'issue' | 'discussion'
+
+export type IssueOpenState = 'open' | 'closed'
+
+export type AnnotationStance = 'agree' | 'argue'
+
+export type ArticleVoteStance = 'up' | 'down' | 'none'
+
+export type ReactionTargetType = 'annotation' | 'reply' | 'issue' | 'issue_comment'
+
+export type ReactionEmoji =
+  | '+1'
+  | '-1'
+  | 'laugh'
+  | 'hooray'
+  | 'confused'
+  | 'heart'
+  | 'rocket'
+  | 'eyes'
+
+export interface ArticleCreatedPayload {
+  article_id: string
+  title: string
+  summary: string
+  body_md: string
+  tags: string[]
+  cover?: ArticleCover
+  forked_from?: ForkedFromRef
+}
+
+export interface ArticleRevisedPayload {
+  article_id: string
+  title?: string
+  summary?: string
+  body_md: string
+  message: string
+}
+
+export interface ArticleStarredPayload {
+  article_id: string
+  starred: boolean
+}
+
+export interface ArticleVotedPayload {
+  article_id: string
+  stance: ArticleVoteStance
+}
+
+export interface IssueOpenedPayload {
+  issue_id: string
+  article_id: string
+  kind: IssueKind
+  title: string
+  body_md: string
+}
+
+export interface IssueCommentedPayload {
+  comment_id: string
+  issue_id: string
+  body_md: string
+}
+
+export interface IssueStateChangedPayload {
+  issue_id: string
+  state: IssueOpenState
+}
+
+export interface SentenceAnnotatedPayload {
+  annotation_id: string
+  article_id: string
+  revision_seq: number
+  sentence_index: number
+  sentence_hash: string
+  sentence_text: string
+  stance: AnnotationStance
+  reason?: string
+}
+
+export interface CommentRepliedPayload {
+  reply_id: string
+  annotation_id: string
+  reply_to_id?: string
+  body_md: string
+}
+
+export interface ReactionToggledPayload {
+  target_type: ReactionTargetType
+  target_id: string
+  emoji: ReactionEmoji
+  active: boolean
+}
+
 export const REDACTABLE_FIELDS_BY_TYPE: Record<LedgerEventType, readonly string[]> = {
   'report.created': ['subject', 'title', 'summary', 'body_md', 'evidence'],
   'report.addendum': ['body_md', 'evidence'],
@@ -150,6 +278,16 @@ export const REDACTABLE_FIELDS_BY_TYPE: Record<LedgerEventType, readonly string[
   'dispute.voted': ['reason'],
   'identity.attested': [],
   'compliance.tombstone': [],
+  'article.created': ['title', 'summary', 'body_md', 'tags'],
+  'article.revised': ['title', 'summary', 'body_md', 'message'],
+  'article.starred': [],
+  'article.voted': [],
+  'issue.opened': ['title', 'body_md'],
+  'issue.commented': ['body_md'],
+  'issue.state_changed': [],
+  'sentence.annotated': ['reason', 'sentence_text'],
+  'comment.replied': ['body_md'],
+  'reaction.toggled': [],
 }
 
 export interface TombstoneSignable {
@@ -173,6 +311,16 @@ export type EventPayloadMap = {
   'dispute.voted': DisputeVotedPayload
   'identity.attested': IdentityAttestedPayload
   'compliance.tombstone': ComplianceTombstonePayload
+  'article.created': ArticleCreatedPayload
+  'article.revised': ArticleRevisedPayload
+  'article.starred': ArticleStarredPayload
+  'article.voted': ArticleVotedPayload
+  'issue.opened': IssueOpenedPayload
+  'issue.commented': IssueCommentedPayload
+  'issue.state_changed': IssueStateChangedPayload
+  'sentence.annotated': SentenceAnnotatedPayload
+  'comment.replied': CommentRepliedPayload
+  'reaction.toggled': ReactionToggledPayload
 }
 
 export type LedgerEventType = keyof EventPayloadMap
@@ -360,6 +508,166 @@ export interface ReportState {
   updatedAt: string
 }
 
+export type ArticleStatus = 'active' | 'redacted'
+
+export interface StickerSeed {
+  emoji: ReactionEmoji
+  seedHex: string
+  seq: number
+  user_id: number
+}
+
+export interface ReactionBucket {
+  count: number
+  users: number[]
+  stickers: StickerSeed[]
+}
+
+export type ReactionSummary = Partial<Record<ReactionEmoji, ReactionBucket>>
+
+export interface RevisionRecord {
+  seq: number
+  event_hash: string
+  timestamp: string
+  title: string
+  summary: string
+  body_md: string
+  message: string
+  redacted?: boolean
+  tombstoneNote?: string
+}
+
+export interface ArticleVoteRecord {
+  seq: number
+  event_hash: string
+  timestamp: string
+  actor_github_id: number
+  stance: 'up' | 'down'
+  weight: number
+  weightBreakdown: Record<string, number>
+}
+
+export interface ArticleState {
+  article_id: string
+  seq: number
+  event_hash: string
+  author: ActorSnapshot
+  title: string
+  summary: string
+  tags: string[]
+  cover?: ArticleCover
+  forked_from?: ForkedFromRef
+  revisions: RevisionRecord[]
+  latest_revision_seq: number
+  star_count: number
+  starredBy: number[]
+  votesByUser: Record<number, ArticleVoteRecord>
+  vote_up_weight: number
+  vote_down_weight: number
+  vote_up_count: number
+  vote_down_count: number
+  vote_score: number
+  fork_ids: string[]
+  issue_ids: string[]
+  annotation_ids: string[]
+  annotation_count: number
+  reply_count: number
+  created_at: string
+  updated_at: string
+  status: ArticleStatus
+  tombstone?: TombstoneInfo
+}
+
+export interface ArticleCardDto {
+  article_id: string
+  seq: number
+  event_hash: string
+  author: ActorSnapshot
+  title: string
+  summary: string
+  tags: string[]
+  cover?: ArticleCover
+  forked_from?: ForkedFromRef
+  latest_revision_seq: number
+  revision_count: number
+  star_count: number
+  starredBy: number[]
+  vote_up_weight: number
+  vote_down_weight: number
+  vote_up_count: number
+  vote_down_count: number
+  vote_score: number
+  viewer_vote?: 'up' | 'down' | null
+  fork_count: number
+  issue_count: number
+  discussion_count: number
+  annotation_count: number
+  reply_count: number
+  created_at: string
+  updated_at: string
+  status: ArticleStatus
+  tombstone?: TombstoneInfo
+}
+
+export interface AnnotationState extends SentenceAnnotatedPayload {
+  author: ActorSnapshot
+  timestamp: string
+  seq: number
+  event_hash: string
+  weight: number
+  reply_ids: string[]
+  reactions: ReactionSummary
+  redacted?: boolean
+  tombstoneNote?: string
+}
+
+export interface ReplyState extends CommentRepliedPayload {
+  article_id: string
+  author: ActorSnapshot
+  timestamp: string
+  seq: number
+  event_hash: string
+  reactions: ReactionSummary
+  redacted?: boolean
+  tombstoneNote?: string
+}
+
+export interface IssueCommentState extends IssueCommentedPayload {
+  author: ActorSnapshot
+  timestamp: string
+  seq: number
+  event_hash: string
+  reactions: ReactionSummary
+  redacted?: boolean
+  tombstoneNote?: string
+}
+
+export interface IssueState extends IssueOpenedPayload {
+  author: ActorSnapshot
+  timestamp: string
+  seq: number
+  event_hash: string
+  state: IssueOpenState
+  comments: IssueCommentState[]
+  reactions: ReactionSummary
+  updated_at: string
+  redacted?: boolean
+  tombstoneNote?: string
+}
+
+export interface SentenceAggregate {
+  article_id: string
+  sentence_hash: string
+  agree: number
+  argue: number
+  agreeWeight: number
+  argueWeight: number
+  agreeRatio: number | null
+  annotation_count: number
+  comment_count: number
+  annotation_ids: string[]
+}
+
 export interface LedgerState {
   genesis: GenesisBlock
   weightPolicyId: string
@@ -371,6 +679,13 @@ export interface LedgerState {
   disputesById: Record<string, DisputeState>
   attestationsByUser: Record<number, IdentityAttestation[]>
   tombstonesByTargetSeq: Record<number, TombstoneInfo>
+  articlesById: Record<string, ArticleState>
+  articleOrder: string[]
+  annotationsById: Record<string, AnnotationState>
+  repliesById: Record<string, ReplyState>
+  issuesById: Record<string, IssueState>
+  issueCommentsById: Record<string, IssueCommentState>
+  sentenceAggregates: Record<string, Record<string, SentenceAggregate>>
 }
 
 export interface VerificationError {

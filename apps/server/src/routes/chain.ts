@@ -38,6 +38,9 @@ export function createChainRoutes(
       repo: exported.repo,
       stats: {
         totalEvents: exported.entries.length,
+        totalArticles: state.articleOrder.length,
+        totalAnnotations: Object.keys(state.annotationsById).length,
+        totalIssues: Object.keys(state.issuesById).length,
         totalReports: state.reportOrder.length,
         totalDisputes: Object.keys(state.disputesById).length,
       },

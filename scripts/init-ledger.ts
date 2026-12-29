@@ -21,7 +21,7 @@ async function main() {
 
   const keypair = await generateEd25519Keypair()
   const owner = arg('owner') ?? process.env.GITHUB_LEDGER_OWNER ?? 'local'
-  const repo = arg('repo') ?? process.env.GITHUB_LEDGER_REPO ?? 'ireport-ledger'
+  const repo = arg('repo') ?? process.env.GITHUB_LEDGER_REPO ?? 'sudo-ledger'
   const branch = arg('branch') ?? process.env.GITHUB_LEDGER_BRANCH ?? 'main'
 
   const genesis: GenesisBlock = {

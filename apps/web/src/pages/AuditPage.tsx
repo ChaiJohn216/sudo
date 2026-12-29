@@ -130,10 +130,10 @@ export function AuditPage({ refreshSignal }: { refreshSignal: number }) {
               ) : (
                 <ShieldCheck className="size-5 text-emerald-500" />
               )}
-              链上透明审计与独立验算
+              #Sudo 链上透明审计与独立验算
             </h1>
             <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
-              所有报告与投票均按 SHA-256 链式哈希提交到公开 Git 仓库。你可以直接在手机浏览器内独立重算全链，无需信任服务器。
+              所有文章、修订、逐句评议与互动均按 SHA-256 链式哈希提交到公开 Git 仓库。你可以直接在手机浏览器内独立重算全链，无需信任服务器。
             </p>
           </div>
         </div>
@@ -150,18 +150,18 @@ export function AuditPage({ refreshSignal }: { refreshSignal: number }) {
           </div>
           <div className="rounded-2xl bg-black/[0.045] p-3 dark:bg-white/[0.06]">
             <div className="text-xl font-bold text-neutral-950 dark:text-white">
-              <GlassCounter value={status?.stats.totalReports ?? 0} />
+              <GlassCounter value={status?.stats.totalArticles ?? status?.stats.totalReports ?? 0} />
             </div>
             <div className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-              链上报告
+              链上文章
             </div>
           </div>
           <div className="rounded-2xl bg-black/[0.045] p-3 dark:bg-white/[0.06]">
             <div className="text-xl font-bold text-neutral-950 dark:text-white">
-              <GlassCounter value={status?.stats.totalDisputes ?? 0} />
+              <GlassCounter value={status?.stats.totalAnnotations ?? status?.stats.totalDisputes ?? 0} />
             </div>
             <div className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-              公开合议
+              逐句评议
             </div>
           </div>
         </div>

@@ -3,6 +3,7 @@ import {
   computeGenesisHash,
   computeRollingRoot,
   createEventEnvelope,
+  getWeightPolicy,
   reduceLedger,
   verifyLedgerChain,
   type ActorSnapshot,
@@ -174,6 +175,11 @@ export class LedgerService {
     return this.state
   }
 
+  getWeightPolicy(): WeightPolicy {
+    this.ensureInit()
+    return this.options.weightPolicy ?? getWeightPolicy(this.state.weightPolicyId)
+  }
+
   getVerification(): ChainVerificationResult {
     this.ensureInit()
     return this.verification
@@ -210,7 +216,10 @@ export class LedgerService {
     actor: ActorSnapshot,
     type: T,
     payloadFactory: (seq: number, state: LedgerState) => EventPayloadMap[T],
-    validateBeforeWrite?: (state: LedgerState, nowIso: string) => { ok: boolean; error?: string },
+    validateBeforeWrite?: (
+      state: LedgerState,
+      nowIso: string,
+    ) => { ok: boolean; error?: string; status?: 400 | 403 | 404 | 409 | 410; code?: string },
   ): Promise<AppendCommitResult> {
     this.ensureInit()
 
@@ -219,7 +228,7 @@ export class LedgerService {
       if (validateBeforeWrite) {
         const check = validateBeforeWrite(this.state, nowIso)
         if (!check.ok) {
-          throw new LedgerRuleError(check.error ?? '操作不符合账本规则')
+          throw new LedgerRuleError(check.error ?? '操作不符合账本规则', check.status ?? 400, check.code)
         }
       }
 
@@ -230,7 +239,11 @@ export class LedgerService {
           if (validateBeforeWrite) {
             const recheck = validateBeforeWrite(this.state, nowIso)
             if (!recheck.ok) {
-              throw new LedgerRuleError(recheck.error ?? '操作不符合账本规则')
+              throw new LedgerRuleError(
+                recheck.error ?? '操作不符合账本规则',
+                recheck.status ?? 400,
+                recheck.code,
+              )
             }
           }
         }
@@ -266,9 +279,18 @@ export class LedgerService {
 }
 
 export class LedgerRuleError extends Error {
-  constructor(message: string) {
+  readonly status: 400 | 403 | 404 | 409 | 410
+  readonly code?: string
+
+  constructor(
+    message: string,
+    status: 400 | 403 | 404 | 409 | 410 = 400,
+    code?: string,
+  ) {
     super(message)
     this.name = 'LedgerRuleError'
+    this.status = status
+    this.code = code
   }
 }
 

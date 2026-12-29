@@ -1,19 +1,60 @@
 import type {
   ActorSnapshot,
-  AddendumKind,
+  ArticleCardDto,
+  ArticleCover,
+  ArticleState,
+  ArticleVoteStance,
   ChainVerificationResult,
-  DisputeDecision,
-  DisputeReasonCode,
-  DisputeState,
-  EvidenceItem,
   GenesisBlock,
   HeadPointer,
   LedgerEntry,
-  ReportCategory,
-  ReportState,
-  ReportStatus,
-  VoteStance,
+  RevisionRecord,
 } from '@ireport/core'
+
+export type { ArticleCardDto, ArticleCover, ArticleState, ArticleVoteStance, RevisionRecord }
+
+export type FeedTab = 'recommend' | 'latest' | 'hot'
+export type ArticleTab = 'article' | 'issues' | 'discussions' | 'history' | 'forks'
+
+export type ParsedHashRoute =
+  | { view: 'feed' }
+  | { view: 'article'; articleId: string; articleTab: ArticleTab }
+  | { view: 'write'; editArticleId: string | null }
+  | { view: 'audit' }
+  | { view: 'profile' }
+
+export function parseHashRoute(rawHash: string): ParsedHashRoute {
+  const hash = rawHash.trim()
+
+  const articleMatch =
+    /^#\/a\/([a-zA-Z0-9_-]+)(?:\/(issues|discussions|history|forks))?\/?(?:\?.*)?$/.exec(hash)
+  if (articleMatch) {
+    return {
+      view: 'article',
+      articleId: articleMatch[1],
+      articleTab: (articleMatch[2] as ArticleTab | undefined) ?? 'article',
+    }
+  }
+
+  const writeMatch = /^#\/write\/?(?:\?(.*))?$/.exec(hash)
+  if (writeMatch) {
+    const sp = new URLSearchParams(writeMatch[1] ?? '')
+    const edit = sp.get('edit')?.trim()
+    return {
+      view: 'write',
+      editArticleId: edit && /^[a-zA-Z0-9_-]+$/.test(edit) ? edit : null,
+    }
+  }
+
+  if (/^#\/audit\/?(?:\?.*)?$/.test(hash)) return { view: 'audit' }
+  if (/^#\/profile\/?(?:\?.*)?$/.test(hash)) return { view: 'profile' }
+
+  return { view: 'feed' }
+}
+
+export function formatArticleHash(articleId: string, tab?: ArticleTab): string {
+  return tab && tab !== 'article' ? `#/a/${articleId}/${tab}` : `#/a/${articleId}`
+}
 
 export interface RepoInfoDto {
   mode: 'local-git' | 'github'
@@ -25,8 +66,35 @@ export interface RepoInfoDto {
   localPath?: string
 }
 
-export interface ReportWithDisputes extends ReportState {
-  disputes: DisputeState[]
+export interface VoteWeightBreakdown {
+  base?: number
+  account_age?: number
+  open_source?: number
+  followers?: number
+  ai_attestations?: number
+  [key: string]: number | undefined
+}
+
+export interface VoteWeightInfo {
+  policy_id: string
+  policy_label: string
+  weight: number
+  breakdown: VoteWeightBreakdown
+}
+
+export interface ArticleVoteSummary {
+  vote_up_weight: number
+  vote_down_weight: number
+  vote_up_count: number
+  vote_down_count: number
+  vote_score: number
+  viewer_vote: 'up' | 'down' | null
+}
+
+export interface ArticleVoteResponse {
+  ok: boolean
+  seq: number
+  vote: ArticleVoteSummary
 }
 
 export interface AuthMeResponse {
@@ -34,23 +102,23 @@ export interface AuthMeResponse {
   oauthConfigured: boolean
   devAuthEnabled: boolean
   devPersonas: ActorSnapshot[]
+  vote_weight?: VoteWeightInfo | null
 }
 
-export interface ReportListResponse {
-  items: ReportWithDisputes[]
+export interface ArticleListResponse {
+  items: ArticleCardDto[]
   total: number
-  page: number
-  limit: number
+  page?: number
+  limit?: number
   hasMore: boolean
-  weightPolicy: { id: string; label: string }
-  latestSeq: number
+  availableTags?: string[]
+  tags?: string[]
+  latestSeq?: number
 }
 
-export interface ReportDetailResponse {
-  report: ReportState
-  disputes: DisputeState[]
-  repo: RepoInfoDto
-  weightPolicy: { id: string; label: string }
+export interface ArticleDetailForEditResponse {
+  article: ArticleState | ArticleCardDto
+  revision: RevisionRecord
 }
 
 export interface ChainStatusResponse {
@@ -63,6 +131,9 @@ export interface ChainStatusResponse {
     totalEvents: number
     totalReports: number
     totalDisputes: number
+    totalArticles?: number
+    totalAnnotations?: number
+    totalIssues?: number
   }
   weightPolicy: { id: string; label: string }
   plannedAiProviders: ReadonlyArray<{
@@ -106,126 +177,74 @@ export const api = {
       body: JSON.stringify(persona),
     }),
 
-  listReports: (params: {
-    tab?: string
-    category?: string
+  listArticles: (params: {
+    tab?: FeedTab
     q?: string
+    tag?: string
     page?: number
     limit?: number
   }) => {
     const sp = new URLSearchParams()
     if (params.tab) sp.set('tab', params.tab)
-    if (params.category) sp.set('category', params.category)
     if (params.q) sp.set('q', params.q)
+    if (params.tag) sp.set('tag', params.tag)
     if (params.page) sp.set('page', String(params.page))
     if (params.limit) sp.set('limit', String(params.limit))
-    return apiFetch<ReportListResponse>(`/api/reports?${sp.toString()}`)
+    const qs = sp.toString()
+    return apiFetch<ArticleListResponse>(qs ? `/api/articles?${qs}` : '/api/articles')
   },
 
-  getReport: (id: string) => apiFetch<ReportDetailResponse>(`/api/reports/${encodeURIComponent(id)}`),
+  getArticle: (articleId: string, revision?: number) => {
+    const base = `/api/articles/${encodeURIComponent(articleId)}`
+    const url = revision !== undefined ? `${base}?revision=${encodeURIComponent(String(revision))}` : base
+    return apiFetch<ArticleDetailForEditResponse>(url)
+  },
 
-  createReport: (payload: {
-    subject: string
-    category: ReportCategory
+  createArticle: (payload: {
     title: string
     summary: string
     body_md: string
-    evidence: EvidenceItem[]
+    tags: string[]
+    cover?: ArticleCover
   }) =>
-    apiFetch<{ report: ReportState; seq: number; event_hash: string; commitUrl?: string }>(
-      '/api/reports',
-      { method: 'POST', body: JSON.stringify(payload) },
-    ),
+    apiFetch<{
+      article?: ArticleCardDto | ArticleState
+      article_id?: string
+      seq: number
+      event_hash: string
+    }>('/api/articles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
-  castVote: (reportId: string, payload: { stance: VoteStance; reason?: string }) =>
-    apiFetch<{ report: ReportState; seq: number; event_hash: string; commitUrl?: string }>(
-      `/api/reports/${encodeURIComponent(reportId)}/votes`,
-      { method: 'POST', body: JSON.stringify(payload) },
-    ),
-
-  addAddendum: (
-    reportId: string,
-    payload: { kind: AddendumKind; body_md: string; evidence: EvidenceItem[] },
+  reviseArticle: (
+    articleId: string,
+    payload: {
+      title?: string
+      summary?: string
+      body_md: string
+      message: string
+    },
   ) =>
-    apiFetch<{ report: ReportState; seq: number; event_hash: string }>(
-      `/api/reports/${encodeURIComponent(reportId)}/addenda`,
-      { method: 'POST', body: JSON.stringify(payload) },
-    ),
+    apiFetch<{
+      article?: ArticleCardDto | ArticleState
+      seq: number
+      event_hash: string
+    }>(`/api/articles/${encodeURIComponent(articleId)}/revisions`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
-  openDispute: (reportId: string, payload: { reason_code: DisputeReasonCode; detail: string }) =>
-    apiFetch<{ dispute: DisputeState; report: ReportState; seq: number }>(
-      `/api/reports/${encodeURIComponent(reportId)}/disputes`,
-      { method: 'POST', body: JSON.stringify(payload) },
-    ),
-
-  voteDispute: (disputeId: string, payload: { decision: DisputeDecision; reason?: string }) =>
-    apiFetch<{ dispute: DisputeState; report: ReportState; seq: number }>(
-      `/api/disputes/${encodeURIComponent(disputeId)}/votes`,
-      { method: 'POST', body: JSON.stringify(payload) },
-    ),
+  voteArticle: (articleId: string, stance: ArticleVoteStance) =>
+    apiFetch<ArticleVoteResponse>(`/api/articles/${encodeURIComponent(articleId)}/vote`, {
+      method: 'POST',
+      body: JSON.stringify({ stance }),
+    }),
 
   getChainStatus: () => apiFetch<ChainStatusResponse>('/api/chain/status'),
   exportLedger: () => apiFetch<LedgerExportResponse>('/api/ledger/export'),
-  syncChain: () => apiFetch<{ ok: boolean; latestSeq: number }>('/api/chain/sync', { method: 'POST' }),
-}
-
-export const CATEGORY_LABELS: Record<ReportCategory, string> = {
-  'ai-service': 'AI 服务',
-  'open-source': '开源生态',
-  'cloud-saas': '云与 SaaS',
-  career: '职场招聘',
-  security: '安全隐私',
-  other: '其他极客',
-}
-
-export const STATUS_META: Record<
-  ReportStatus,
-  { label: string; badgeClass: string; barClass: string }
-> = {
-  high_confidence: {
-    label: '高置信',
-    badgeClass: 'bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 ring-emerald-500/35',
-    barClass: 'bg-gradient-to-r from-emerald-500 to-teal-400',
-  },
-  contested: {
-    label: '争议中',
-    badgeClass: 'bg-amber-500/18 text-amber-800 dark:text-amber-300 ring-amber-500/35',
-    barClass: 'bg-gradient-to-r from-amber-500 to-orange-400',
-  },
-  low_confidence: {
-    label: '偏不实',
-    badgeClass: 'bg-rose-500/18 text-rose-700 dark:text-rose-300 ring-rose-500/35',
-    barClass: 'bg-gradient-to-r from-rose-500 to-pink-500',
-  },
-  unverified: {
-    label: '待验证',
-    badgeClass: 'bg-sky-500/16 text-sky-700 dark:text-sky-300 ring-sky-500/30',
-    barClass: 'bg-gradient-to-r from-sky-500 to-indigo-400',
-  },
-  collapsed: {
-    label: '合议折叠',
-    badgeClass: 'bg-orange-500/20 text-orange-800 dark:text-orange-300 ring-orange-500/40',
-    barClass: 'bg-gradient-to-r from-orange-500 to-rose-500',
-  },
-  redacted: {
-    label: '合规脱敏',
-    badgeClass: 'bg-neutral-500/20 text-neutral-700 dark:text-neutral-300 ring-neutral-500/35',
-    barClass: 'bg-neutral-400',
-  },
-}
-
-export const DISPUTE_REASON_LABELS: Record<DisputeReasonCode, string> = {
-  pii_doxxing: '涉嫌泄露个人隐私 (PII)',
-  fabricated_evidence: '证据造假或明显误导',
-  spam_ad: '垃圾广告 / 恶意灌水',
-  duplicate: '重复报告',
-  github_tos: '涉嫌违反 GitHub 规则',
-}
-
-export const ADDENDUM_KIND_LABELS: Record<AddendumKind, string> = {
-  author_update: '原作者补充',
-  community_evidence: '社区佐证',
-  counter_evidence: '社区反证 / 回应',
+  syncChain: () =>
+    apiFetch<{ ok: boolean; latestSeq: number }>('/api/chain/sync', { method: 'POST' }),
 }
 
 export function formatRelativeTime(iso: string): string {
@@ -240,4 +259,74 @@ export function formatRelativeTime(iso: string): string {
   const days = Math.floor(hr / 24)
   if (days < 30) return `${days} 天前`
   return iso.slice(0, 10)
+}
+
+export function computeVoteBarPercent(upWeight: number, downWeight: number): number | null {
+  const up = Number.isFinite(upWeight) ? Math.max(0, upWeight) : 0
+  const down = Number.isFinite(downWeight) ? Math.max(0, downWeight) : 0
+  const total = up + down
+  if (total <= 0) return null
+  return Math.max(0, Math.min(100, (up / total) * 100))
+}
+
+export function buildArticleVoteAriaLabel(
+  upWeight: number,
+  downWeight: number,
+  upCount: number,
+  downCount: number,
+  formatWeight: (n: number) => string,
+): string {
+  const up = Number.isFinite(upWeight) ? Math.max(0, upWeight) : 0
+  const down = Number.isFinite(downWeight) ? Math.max(0, downWeight) : 0
+  const voters = Math.max(
+    0,
+    (Number.isFinite(upCount) ? upCount : 0) + (Number.isFinite(downCount) ? downCount : 0),
+  )
+  return `加权赞同 ${formatWeight(up)}，加权反对 ${formatWeight(down)}，共 ${voters} 人投票`
+}
+
+export function formatVoteMultiplier(weight: number): string {
+  if (!Number.isFinite(weight)) return '1'
+  return String(Number(weight.toFixed(2)))
+}
+
+const BREAKDOWN_LABELS: ReadonlyArray<{ key: keyof VoteWeightBreakdown; label: string }> = [
+  { key: 'base', label: '基础' },
+  { key: 'account_age', label: '账号年龄' },
+  { key: 'open_source', label: '开源' },
+  { key: 'followers', label: '关注者' },
+  { key: 'ai_attestations', label: 'AI 认证' },
+]
+
+export interface VoteWeightBreakdownChip {
+  key: string
+  label: string
+  value: number
+  formatted: string
+}
+
+export function buildVoteWeightBreakdownItems(
+  breakdown: VoteWeightBreakdown | undefined,
+): VoteWeightBreakdownChip[] {
+  const src = breakdown ?? {}
+  return BREAKDOWN_LABELS.map(({ key, label }) => {
+    const raw = src[key]
+    const value = typeof raw === 'number' && Number.isFinite(raw) ? Number(raw.toFixed(2)) : 0
+    return {
+      key: String(key),
+      label,
+      value,
+      formatted: `+${value}`,
+    }
+  })
+}
+
+export function opacityToPercent(opacity: number): number {
+  if (!Number.isFinite(opacity)) return 40
+  return Math.round(opacity * 100)
+}
+
+export function percentToOpacity(percent: number): number {
+  if (!Number.isFinite(percent)) return 0.4
+  return Number((percent / 100).toFixed(2))
 }
