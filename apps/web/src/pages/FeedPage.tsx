@@ -198,7 +198,7 @@ export function FeedPage({
 
       {/* Error */}
       {error && (
-        <GlassCard className="rounded-[22px] p-4 text-center text-xs text-rose-600 dark:text-rose-400">
+        <GlassCard surface="frosted" adaptive={false} className="rounded-[22px] p-4 text-center text-xs text-rose-600 dark:text-rose-400">
           {error}
         </GlassCard>
       )}
@@ -209,7 +209,7 @@ export function FeedPage({
           {[0, 1].map((col) => (
             <div key={col} className="flex min-w-0 flex-col gap-2.5">
               {[0, 1].map((row) => (
-                <GlassCard key={row} className="rounded-[20px] p-0">
+                <GlassCard key={row} surface="frosted" adaptive={false} className="rounded-[20px] p-0">
                   <div className="animate-pulse overflow-hidden rounded-[20px]">
                     <div
                       className={`w-full bg-black/[0.08] dark:bg-white/[0.08] ${
@@ -227,7 +227,7 @@ export function FeedPage({
           ))}
         </div>
       ) : !loading && items.length === 0 ? (
-        <GlassCard className="space-y-3 rounded-[26px] p-7 text-center">
+        <GlassCard surface="frosted" adaptive={false} className="space-y-3 rounded-[26px] p-7 text-center">
           <p className="text-sm font-semibold text-neutral-900 dark:text-white">
             暂无符合条件的链上文章
           </p>

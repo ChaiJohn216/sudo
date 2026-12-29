@@ -113,7 +113,7 @@ export function ProfilePage({
   return (
     <div className="space-y-4">
       {/* GitHub Identity Card */}
-      <GlassCard className="space-y-4 rounded-[28px] p-5">
+      <GlassCard surface="frosted" adaptive={false} className="space-y-4 rounded-[28px] p-5">
         {user ? (
           <>
             <div className="flex items-center gap-3.5">
@@ -188,7 +188,7 @@ export function ProfilePage({
       </GlassCard>
 
       {/* My Vote Weight Card */}
-      <GlassCard className="space-y-3.5 rounded-[28px] p-5">
+      <GlassCard surface="frosted" adaptive={false} className="space-y-3.5 rounded-[28px] p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Award className="size-4 text-emerald-500" />
@@ -247,7 +247,7 @@ export function ProfilePage({
       </GlassCard>
 
       {/* Settings Card (always visible & interactive even when logged out) */}
-      <GlassCard className="space-y-4 rounded-[28px] p-5">
+      <GlassCard surface="frosted" adaptive={false} className="space-y-4 rounded-[28px] p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="size-4 text-sky-500" />
@@ -360,7 +360,7 @@ export function ProfilePage({
       </GlassCard>
 
       {/* Future AI Account Anti-Sybil Weight Center */}
-      <GlassCard className="space-y-3.5 rounded-[28px] p-5">
+      <GlassCard surface="frosted" adaptive={false} className="space-y-3.5 rounded-[28px] p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Bot className="size-4 text-indigo-500" />

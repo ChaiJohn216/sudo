@@ -1,5 +1,7 @@
-# Multi-stage single-container build for Google Cloud Run (production-pruned, non-root)
-FROM node:24-alpine AS builder
+# Multi-stage single-container build for Cloud Run / AWS Lightsail (production-pruned, non-root)
+# Base image pulled from AWS ECR Public mirror of the official Docker Hub node image
+# (avoids Docker Hub rate limits / network blocks; identical image content).
+FROM public.ecr.aws/docker/library/node:24-alpine AS builder
 
 RUN npm i -g pnpm@12.18.0
 WORKDIR /app
@@ -18,7 +20,7 @@ COPY apps/web apps/web
 RUN pnpm build
 RUN pnpm --filter @ireport/server --prod deploy --legacy /prod/server
 
-FROM node:24-alpine AS runner
+FROM public.ecr.aws/docker/library/node:24-alpine AS runner
 
 RUN apk add --no-cache git
 WORKDIR /app

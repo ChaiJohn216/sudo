@@ -36,20 +36,30 @@
 
 .ireport-aurora {
   background:
-    radial-gradient(62% 45% at 12% 8%, rgba(56, 189, 248, 0.34), transparent 65%),
-    radial-gradient(58% 44% at 88% 12%, rgba(99, 102, 241, 0.28), transparent 64%),
-    radial-gradient(54% 48% at 78% 76%, rgba(16, 185, 129, 0.22), transparent 68%),
-    radial-gradient(55% 42% at 18% 82%, rgba(244, 114, 182, 0.16), transparent 66%),
+    radial-gradient(55% 42% at 6% 4%, rgba(56, 189, 248, 0.36), transparent 64%),
+    radial-gradient(54% 44% at 92% 16%, rgba(99, 102, 241, 0.30), transparent 64%),
+    radial-gradient(56% 48% at 78% 72%, rgba(16, 185, 129, 0.24), transparent 66%),
+    radial-gradient(52% 40% at 22% 84%, rgba(244, 114, 182, 0.16), transparent 66%),
     linear-gradient(180deg, #ebf2fc 0%, #dce7f8 52%, #e8eef9 100%);
 }
 
 .dark .ireport-aurora {
   background:
-    radial-gradient(60% 44% at 14% 8%, rgba(14, 165, 233, 0.32), transparent 64%),
-    radial-gradient(56% 42% at 88% 10%, rgba(99, 102, 241, 0.32), transparent 64%),
-    radial-gradient(55% 48% at 82% 78%, rgba(16, 185, 129, 0.22), transparent 68%),
-    radial-gradient(50% 40% at 15% 84%, rgba(192, 132, 252, 0.18), transparent 66%),
+    radial-gradient(56% 42% at 8% 4%, rgba(14, 165, 233, 0.34), transparent 64%),
+    radial-gradient(54% 44% at 92% 18%, rgba(99, 102, 241, 0.32), transparent 64%),
+    radial-gradient(56% 48% at 80% 74%, rgba(16, 185, 129, 0.24), transparent 66%),
+    radial-gradient(48% 40% at 18% 84%, rgba(192, 132, 252, 0.18), transparent 66%),
     linear-gradient(180deg, #060a14 0%, #0b1224 52%, #070c18 100%);
+}
+
+.sudo-confidence-backdrop {
+  background: var(--conf-bg-light);
+  box-shadow: var(--conf-ring-light);
+}
+
+.dark .sudo-confidence-backdrop {
+  background: var(--conf-bg-dark);
+  box-shadow: var(--conf-ring-dark);
 }
 
 .ireport-grid-overlay {

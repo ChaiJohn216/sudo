@@ -1,4 +1,5 @@
 import type { ArticleCover, CoverLayout, CoverPalette } from '@ireport/core'
+import { memo } from 'react'
 import { getCoverAspectRatio, hashSeed32, type CoverAspectRatio } from '@/lib/masonry'
 
 export type { ArticleCover, CoverLayout, CoverPalette }
@@ -8,8 +9,7 @@ export const COVER_PALETTES: readonly {
   id: CoverPalette
   label: string
   bg: string
-  orbA: string
-  orbB: string
+  orbGlow: string
   accent: string
   chipBg: string
   swatch: string
@@ -18,80 +18,80 @@ export const COVER_PALETTES: readonly {
     id: 'aurora',
     label: '极光',
     bg: 'from-slate-950 via-indigo-900 to-teal-700',
-    orbA: 'bg-cyan-400/35',
-    orbB: 'bg-emerald-400/30',
+    orbGlow:
+      'radial-gradient(62% 52% at 92% 6%, rgba(34,211,238,0.36), transparent 72%), radial-gradient(62% 52% at 8% 96%, rgba(52,211,153,0.32), transparent 72%)',
     accent: 'text-emerald-300',
-    chipBg: 'bg-emerald-400/20 text-emerald-100 ring-emerald-300/35',
+    chipBg: 'bg-emerald-400/22 text-emerald-100 ring-emerald-300/35',
     swatch: 'linear-gradient(135deg, #0f172a, #3730a3, #0f766e)',
   },
   {
     id: 'sunset',
     label: '暮色',
     bg: 'from-rose-950 via-fuchsia-900 to-amber-600',
-    orbA: 'bg-amber-300/35',
-    orbB: 'bg-rose-400/35',
+    orbGlow:
+      'radial-gradient(62% 52% at 92% 6%, rgba(252,211,77,0.36), transparent 72%), radial-gradient(62% 52% at 8% 96%, rgba(251,113,133,0.36), transparent 72%)',
     accent: 'text-amber-200',
-    chipBg: 'bg-amber-300/20 text-amber-50 ring-amber-200/35',
+    chipBg: 'bg-amber-300/22 text-amber-50 ring-amber-200/35',
     swatch: 'linear-gradient(135deg, #4c0519, #701a75, #d97706)',
   },
   {
     id: 'mint',
     label: '薄荷',
     bg: 'from-emerald-950 via-teal-800 to-cyan-600',
-    orbA: 'bg-teal-300/35',
-    orbB: 'bg-lime-300/25',
+    orbGlow:
+      'radial-gradient(62% 52% at 92% 6%, rgba(94,234,212,0.36), transparent 72%), radial-gradient(62% 52% at 8% 96%, rgba(190,242,100,0.28), transparent 72%)',
     accent: 'text-teal-200',
-    chipBg: 'bg-teal-300/20 text-teal-50 ring-teal-200/35',
+    chipBg: 'bg-teal-300/22 text-teal-50 ring-teal-200/35',
     swatch: 'linear-gradient(135deg, #022c22, #115e59, #0891b2)',
   },
   {
     id: 'grape',
     label: '暗紫',
     bg: 'from-violet-950 via-purple-800 to-fuchsia-600',
-    orbA: 'bg-fuchsia-400/35',
-    orbB: 'bg-sky-400/25',
+    orbGlow:
+      'radial-gradient(62% 52% at 92% 6%, rgba(232,121,249,0.36), transparent 72%), radial-gradient(62% 52% at 8% 96%, rgba(56,189,248,0.28), transparent 72%)',
     accent: 'text-fuchsia-200',
-    chipBg: 'bg-fuchsia-300/20 text-fuchsia-50 ring-fuchsia-200/35',
+    chipBg: 'bg-fuchsia-300/22 text-fuchsia-50 ring-fuchsia-200/35',
     swatch: 'linear-gradient(135deg, #2e1065, #6b21a8, #c026d3)',
   },
   {
     id: 'ocean',
     label: '深海',
     bg: 'from-slate-950 via-blue-900 to-sky-600',
-    orbA: 'bg-sky-300/35',
-    orbB: 'bg-indigo-400/30',
+    orbGlow:
+      'radial-gradient(62% 52% at 92% 6%, rgba(125,211,252,0.36), transparent 72%), radial-gradient(62% 52% at 8% 96%, rgba(129,140,248,0.32), transparent 72%)',
     accent: 'text-sky-200',
-    chipBg: 'bg-sky-300/20 text-sky-50 ring-sky-200/35',
+    chipBg: 'bg-sky-300/22 text-sky-50 ring-sky-200/35',
     swatch: 'linear-gradient(135deg, #020617, #1e3a8a, #0284c7)',
   },
   {
     id: 'peach',
     label: '暖橘',
     bg: 'from-orange-950 via-rose-800 to-amber-500',
-    orbA: 'bg-orange-300/35',
-    orbB: 'bg-pink-400/30',
+    orbGlow:
+      'radial-gradient(62% 52% at 92% 6%, rgba(253,186,116,0.36), transparent 72%), radial-gradient(62% 52% at 8% 96%, rgba(244,114,182,0.32), transparent 72%)',
     accent: 'text-orange-100',
-    chipBg: 'bg-orange-200/20 text-orange-50 ring-orange-200/35',
+    chipBg: 'bg-orange-200/22 text-orange-50 ring-orange-200/35',
     swatch: 'linear-gradient(135deg, #431407, #9f1239, #f59e0b)',
   },
   {
     id: 'mono',
     label: '终端',
     bg: 'from-zinc-950 via-neutral-900 to-zinc-700',
-    orbA: 'bg-white/15',
-    orbB: 'bg-emerald-400/20',
+    orbGlow:
+      'radial-gradient(62% 52% at 92% 6%, rgba(255,255,255,0.16), transparent 72%), radial-gradient(62% 52% at 8% 96%, rgba(52,211,153,0.22), transparent 72%)',
     accent: 'text-emerald-300',
-    chipBg: 'bg-white/12 text-zinc-100 ring-white/25',
+    chipBg: 'bg-white/14 text-zinc-100 ring-white/25',
     swatch: 'linear-gradient(135deg, #09090b, #171717, #3f3f46)',
   },
   {
     id: 'neon',
     label: '赛博',
     bg: 'from-slate-950 via-indigo-950 to-emerald-800',
-    orbA: 'bg-lime-400/30',
-    orbB: 'bg-cyan-400/35',
+    orbGlow:
+      'radial-gradient(62% 52% at 92% 6%, rgba(163,230,53,0.32), transparent 72%), radial-gradient(62% 52% at 8% 96%, rgba(34,211,238,0.36), transparent 72%)',
     accent: 'text-lime-300',
-    chipBg: 'bg-lime-400/20 text-lime-100 ring-lime-300/40',
+    chipBg: 'bg-lime-400/22 text-lime-100 ring-lime-300/40',
     swatch: 'linear-gradient(135deg, #020617, #1e1b4b, #065f46)',
   },
 ] as const
@@ -146,7 +146,7 @@ export function resolveCoverConfig(
   }
 }
 
-export function CoverArt({
+export const CoverArt = memo(function CoverArt({
   seed,
   title,
   tag,
@@ -175,14 +175,11 @@ export function CoverArt({
     <div
       className={`relative w-full overflow-hidden bg-gradient-to-br ${palette.bg} ${ASPECT_CLASS[ratio]} select-none ${className}`}
     >
-      {/* Decorative ambient gradient orbs */}
+      {/* Pure CSS radial glow (zero GPU blur-filter compositing layers) */}
       <div
         aria-hidden
-        className={`pointer-events-none absolute -top-8 -right-8 size-28 rounded-full blur-2xl ${palette.orbA}`}
-      />
-      <div
-        aria-hidden
-        className={`pointer-events-none absolute -bottom-10 -left-8 size-28 rounded-full blur-2xl ${palette.orbB}`}
+        className="pointer-events-none absolute inset-0"
+        style={{ backgroundImage: palette.orbGlow }}
       />
 
       {/* Subtle programmer dot grid texture */}
@@ -228,7 +225,7 @@ export function CoverArt({
             {resolved.emoji ? (
               <span
                 aria-hidden
-                className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-white/15 text-xs backdrop-blur-sm"
+                className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-black/28 text-xs ring-1 ring-white/20"
               >
                 {resolved.emoji}
               </span>
@@ -267,7 +264,7 @@ export function CoverArt({
             {resolved.emoji ? (
               <span
                 aria-hidden
-                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm ring-1 ring-white/25 backdrop-blur-sm"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full bg-black/28 text-sm ring-1 ring-white/25"
               >
                 {resolved.emoji}
               </span>
@@ -304,7 +301,7 @@ export function CoverArt({
         >
           <div className="flex items-center justify-between gap-1.5">
             <span
-              className={`inline-flex max-w-[115px] items-center gap-1 truncate rounded-full px-2 py-0.5 font-mono text-[9.5px] font-semibold ring-1 backdrop-blur-sm ${palette.chipBg}`}
+              className={`inline-flex max-w-[115px] items-center gap-1 truncate rounded-full px-2 py-0.5 font-mono text-[9.5px] font-semibold ring-1 ${palette.chipBg}`}
             >
               <span>{motif}</span>
               <span className="truncate">{slugHint}</span>
@@ -312,7 +309,7 @@ export function CoverArt({
             {resolved.emoji && (
               <span
                 aria-hidden
-                className="flex size-7 shrink-0 items-center justify-center rounded-xl bg-white/18 text-sm ring-1 ring-white/25 backdrop-blur-sm"
+                className="flex size-7 shrink-0 items-center justify-center rounded-xl bg-black/28 text-sm ring-1 ring-white/25"
               >
                 {resolved.emoji}
               </span>
@@ -337,4 +334,4 @@ export function CoverArt({
       )}
     </div>
   )
-}
+})

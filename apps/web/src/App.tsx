@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AmbientBackdrop } from '@/components/AmbientBackdrop'
 import { AuthSheet } from '@/components/AuthSheet'
 import { Logo } from '@/components/brand'
-import { GlassBadge, GlassButton, GlassSurfaceProvider } from '@/components/liquid-glass'
+import { GlassButton, GlassSurfaceProvider } from '@/components/liquid-glass'
 import { GlassTabBar } from '@/components/liquid-glass/glass-tab-bar'
 import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 import {
@@ -48,7 +48,6 @@ export function App() {
   })
   const [authOpen, setAuthOpen] = useState(false)
   const [avatarBroken, setAvatarBroken] = useState(false)
-  const [latestSeq, setLatestSeq] = useState<number>(0)
   const [chainHealth, setChainHealth] = useState<
     'VERIFIED' | 'VERIFIED_WITH_TOMBSTONES' | 'TAMPER_DETECTED'
   >('VERIFIED')
@@ -83,7 +82,6 @@ export function App() {
     try {
       const [me, chain] = await Promise.all([api.getMe(), api.getChainStatus()])
       setAuthInfo(me)
-      setLatestSeq(chain.head.latest_seq)
       setChainHealth(chain.verification.status)
     } catch {
       // Transient startup network error handled silently
@@ -101,7 +99,7 @@ export function App() {
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash.slice(1)
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo(0, 0)
   }, [])
 
   const openWrite = useCallback((editArticleId?: string | null) => {
@@ -111,15 +109,19 @@ export function App() {
     if (window.location.hash !== nextHash) {
       window.location.hash = nextHash.slice(1)
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo(0, 0)
   }, [])
+
+  const openNewWrite = useCallback(() => {
+    openWrite(null)
+  }, [openWrite])
 
   const goFeed = useCallback(() => {
     setRoute({ view: 'feed' })
     if (window.location.hash) {
       history.replaceState(null, '', window.location.pathname)
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    window.scrollTo(0, 0)
   }, [])
 
   const handleTabChange = useCallback(
@@ -137,7 +139,7 @@ export function App() {
       if (window.location.hash !== nextHash) {
         window.location.hash = nextHash.slice(1)
       }
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      window.scrollTo(0, 0)
     },
     [goFeed, openWrite],
   )
@@ -149,19 +151,23 @@ export function App() {
   const activeNavTab: NavTab = route.view === 'article' ? 'feed' : route.view
 
   return (
-    <GlassSurfaceProvider surface="hybrid">
-      <AmbientBackdrop />
-      <GlassToaster
-        side="top"
-        align="center"
-        gather={false}
-        title="#Sudo 链上通知"
-        labels={{ less: '收起', clear: '清空' }}
-      />
+    <GlassSurfaceProvider surface="frosted">
+      <div className="relative min-h-dvh">
+        <AmbientBackdrop />
+        <GlassToaster
+          side="top"
+          align="center"
+          gather={false}
+          title="#Sudo 链上通知"
+          labels={{ less: '收起', clear: '清空' }}
+        />
 
-      <div className="relative mx-auto min-h-dvh w-full max-w-[460px] overflow-x-clip px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28">
-        {/* Compact sticky top header */}
-        <header className="sticky top-2 z-30 mb-4 flex items-center justify-between gap-2 rounded-full border border-white/45 bg-white/55 px-3 py-1.5 shadow-sm backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/55">
+        <div className="relative mx-auto min-h-dvh w-full max-w-[460px] overflow-x-clip px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-28">
+          {/* Compact sticky top header (data-glass-skip prevents fixed/sticky & logo animation from invalidating card refraction cache on scroll) */}
+          <header
+            data-glass-skip=""
+            className="sticky top-2 z-30 mb-4 flex items-center justify-between gap-2 rounded-full border border-white/45 bg-white/65 px-3 py-1.5 shadow-sm backdrop-blur-md dark:border-white/15 dark:bg-neutral-900/65"
+          >
           <button
             type="button"
             aria-label="返回 #Sudo 首页"
@@ -172,27 +178,23 @@ export function App() {
           </button>
 
           <div className="flex min-w-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleTabChange('audit')}
-              aria-label="查看链上校验状态"
-              className="shrink-0 focus:outline-none"
-            >
-              <GlassBadge
-                className={`h-6 w-[78px] text-[10.5px] font-semibold text-white ${
-                  chainHealth === 'TAMPER_DETECTED' ? 'bg-rose-600' : 'bg-emerald-600'
-                }`}
+            {chainHealth === 'TAMPER_DETECTED' && (
+              <button
+                type="button"
+                onClick={() => handleTabChange('audit')}
+                aria-label="查看链上告警状态"
+                className="inline-flex h-6 shrink-0 items-center rounded-full bg-rose-600 px-2.5 text-[10.5px] font-semibold text-white shadow-xs transition hover:bg-rose-500"
               >
-                {chainHealth === 'TAMPER_DETECTED' ? '链告警' : `#${latestSeq} 链上`}
-              </GlassBadge>
-            </button>
+                链告警
+              </button>
+            )}
 
             {authInfo.user ? (
               <button
                 type="button"
                 aria-label={`当前登录用户 @${authInfo.user.github_login}`}
                 onClick={() => handleTabChange('profile')}
-                className="flex min-w-0 items-center gap-1.5 rounded-full bg-black/[0.06] py-0.5 pr-2 pl-0.5 text-xs font-semibold text-neutral-900 transition hover:bg-black/[0.1] dark:bg-white/[0.1] dark:text-white"
+                className="flex min-w-0 items-center gap-1.5 rounded-full bg-black/[0.06] py-0.5 pr-2.5 pl-0.5 text-xs font-semibold text-neutral-900 transition hover:bg-black/[0.1] dark:bg-white/[0.12] dark:text-white"
               >
                 {!avatarBroken && authInfo.user.avatar_url ? (
                   <img
@@ -206,7 +208,7 @@ export function App() {
                     {authInfo.user.github_login.slice(0, 1).toUpperCase()}
                   </span>
                 )}
-                <span className="max-w-[52px] truncate">{authInfo.user.github_login}</span>
+                <span className="max-w-[96px] truncate">{authInfo.user.github_login}</span>
               </button>
             ) : (
               <GlassButton size="sm" aria-label="登录 GitHub" onClick={() => setAuthOpen(true)}>
@@ -234,8 +236,8 @@ export function App() {
             <FeedPage
               refreshSignal={refreshSignal}
               currentUserId={authInfo.user?.github_id ?? null}
-              onSelectArticle={(id) => openArticle(id)}
-              onWriteClick={() => openWrite(null)}
+              onSelectArticle={openArticle}
+              onWriteClick={openNewWrite}
             />
           ) : route.view === 'write' ? (
             <WritePage
@@ -263,26 +265,32 @@ export function App() {
             />
           )}
         </main>
+        </div>
+
+        {/* Floating Mobile Liquid Glass Tab Bar (data-glass-skip keeps page cards from treating bottom bar as pinned on scroll) */}
+        <div
+          data-glass-skip=""
+          className="pointer-events-none fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2"
+        >
+          <GlassTabBar<NavTab>
+            aria-label="主导航"
+            value={activeNavTab}
+            onValueChange={handleTabChange}
+            items={NAV_ITEMS}
+            className="pointer-events-auto px-2"
+          />
+        </div>
+
+        <AuthSheet
+          open={authOpen}
+          onOpenChange={setAuthOpen}
+          authInfo={authInfo}
+          onAuthenticated={(user) => {
+            setAuthInfo((prev) => ({ ...prev, user, vote_weight: null }))
+            void refreshHeader()
+          }}
+        />
       </div>
-
-      {/* Floating Mobile Liquid Glass Tab Bar */}
-      <GlassTabBar<NavTab>
-        aria-label="主导航"
-        value={activeNavTab}
-        onValueChange={handleTabChange}
-        items={NAV_ITEMS}
-        className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 px-2"
-      />
-
-      <AuthSheet
-        open={authOpen}
-        onOpenChange={setAuthOpen}
-        authInfo={authInfo}
-        onAuthenticated={(user) => {
-          setAuthInfo((prev) => ({ ...prev, user, vote_weight: null }))
-          void refreshHeader()
-        }}
-      />
     </GlassSurfaceProvider>
   )
 }

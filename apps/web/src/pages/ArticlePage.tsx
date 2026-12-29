@@ -17,7 +17,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { GlassButton, GlassCard, GlassTabs } from '@/components/liquid-glass'
 import { toast } from '@/components/liquid-glass/glass-toast'
 import { AnnotationSheet } from '@/components/reader/AnnotationSheet'
@@ -34,6 +34,7 @@ import {
   type ArticleDetailResponse,
   type VoteWeightInfo,
 } from '@/lib/article-api'
+import { getConfidenceBackdrop } from '@/lib/confidence-color'
 
 export type ArticleReaderTab = 'article' | 'issues' | 'discussions' | 'history' | 'forks'
 
@@ -312,7 +313,7 @@ export function ArticlePage({
 
   if (error || !detail) {
     return (
-      <GlassCard className="space-y-3 rounded-[26px] p-6 text-center">
+      <GlassCard surface="frosted" adaptive={false} className="space-y-3 rounded-[26px] p-6 text-center">
         <p className="text-sm text-rose-600 dark:text-rose-400">{error ?? '文章不存在'}</p>
         <GlassButton size="sm" onClick={onBack} aria-label="返回首页">
           返回首页
@@ -342,6 +343,11 @@ export function ArticlePage({
   const totalVoters = voteUpCount + voteDownCount
   const totalVoteWeight = voteUpWeight + voteDownWeight
   const upPct = totalVoteWeight > 0 ? (voteUpWeight / totalVoteWeight) * 100 : 0
+  const headerConfidence = getConfidenceBackdrop(voteUpWeight, voteDownWeight)
+  const headerFallbackStyle = {
+    '--glass-card-tint': '76%',
+    '--glass-card-tint-dark': '58%',
+  } as CSSProperties
 
   const tabOptions: Array<{ value: ArticleReaderTab; label: string; 'aria-label': string }> = [
     { value: 'article', label: '文章', 'aria-label': '查看文章正文' },
@@ -388,11 +394,26 @@ export function ArticlePage({
         </div>
       </div>
 
-      {/* GitHub-repo-style Header Card */}
-      <GlassCard className="space-y-3 rounded-[26px] p-4">
+      {/* GitHub-repo-style Header Card with Liquid Glass backside confidence tint */}
+      <div className="relative rounded-[26px]">
+        <div
+          aria-hidden
+          data-confidence-backdrop="true"
+          data-confidence-level={headerConfidence.level}
+          data-confidence-hue={headerConfidence.hue ?? 'neutral'}
+          className="sudo-confidence-backdrop pointer-events-none absolute inset-0 rounded-[26px]"
+          style={headerConfidence.style}
+        />
+        <GlassCard
+          surface="frosted"
+          tintAmount={0.5}
+          adaptive={false}
+          style={headerFallbackStyle}
+          className="space-y-3 rounded-[26px] p-4"
+        >
         <div className="space-y-1.5">
           {/* @author / title breadcrumb */}
-          <div className="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+          <div className="flex items-center gap-2 text-xs text-neutral-700 dark:text-neutral-200">
             {!authorAvatarBroken && article.author.avatar_url ? (
               <img
                 src={article.author.avatar_url}
@@ -405,11 +426,11 @@ export function ArticlePage({
                 {article.author.github_login.slice(0, 1).toUpperCase()}
               </span>
             )}
-            <span className="truncate font-mono font-semibold text-neutral-800 dark:text-neutral-200">
+            <span className="truncate font-mono font-semibold text-neutral-900 dark:text-white">
               @{article.author.github_login}
             </span>
-            <span className="text-neutral-400">/</span>
-            <span className="shrink-0 font-mono text-[11px] text-neutral-500">
+            <span className="text-neutral-500 dark:text-neutral-300">/</span>
+            <span className="shrink-0 font-mono text-[11px] text-neutral-600 dark:text-neutral-200/85">
               {article.article_id}
             </span>
           </div>
@@ -498,10 +519,10 @@ export function ArticlePage({
           </GlassButton>
         </div>
 
-        {/* Weighted Article Voting Bar */}
+        {/* Weighted Article Voting Bar (high-contrast surface so metrics stay sharp over red/terminal-green glass) */}
         <div
           data-article-vote-bar="true"
-          className="space-y-2 rounded-2xl border border-black/8 bg-black/[0.025] p-3 dark:border-white/10 dark:bg-white/[0.04]"
+          className="space-y-2 rounded-2xl border border-black/10 bg-white/75 p-3 dark:border-white/14 dark:bg-black/45"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
@@ -562,15 +583,15 @@ export function ArticlePage({
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-600 dark:text-neutral-300">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-700 dark:text-neutral-200">
               <span
                 data-vote-score={voteScore}
                 className={`font-mono font-bold ${
                   voteScore > 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
+                    ? 'text-emerald-700 dark:text-[#00e676]'
                     : voteScore < 0
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-neutral-500 dark:text-neutral-400'
+                      ? 'text-rose-600 dark:text-rose-300'
+                      : 'text-neutral-600 dark:text-neutral-300'
                 }`}
               >
                 净分{' '}
@@ -592,7 +613,7 @@ export function ArticlePage({
             {totalVoteWeight > 0 && (
               <>
                 <div
-                  className="h-full bg-emerald-500 transition-all duration-300"
+                  className="h-full bg-[#00c853] transition-all duration-300 dark:bg-[#00e676]"
                   style={{ width: `${upPct.toFixed(2)}%` }}
                 />
                 <div
@@ -630,10 +651,11 @@ export function ArticlePage({
           </div>
         </div>
       </GlassCard>
+      </div>
 
       {/* Redacted transparent notice */}
       {article.status === 'redacted' && (
-        <GlassCard className="rounded-[22px] p-3.5">
+        <GlassCard surface="frosted" adaptive={false} className="rounded-[22px] p-3.5">
           <div className="flex items-start gap-2 text-xs text-neutral-700 dark:text-neutral-200">
             <ShieldOff className="mt-0.5 size-4 shrink-0 text-neutral-500" />
             <div className="min-w-0 space-y-0.5">
@@ -649,7 +671,7 @@ export function ArticlePage({
       )}
 
       {/* Tabs: 文章 | Issues(n) | 讨论(n) | 历史 | Forks */}
-      <div className="max-w-full overflow-x-auto pb-0.5">
+      <div className="max-w-full overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <GlassTabs
           aria-label="文章导航标签"
           size="sm"
@@ -660,9 +682,9 @@ export function ArticlePage({
         />
       </div>
 
-      {/* Tab panels */}
+      {/* Tab panels — lightweight native glass shell for long Markdown body (avoids multi-million-pixel WebGL canvas lag) */}
       {activeTab === 'article' && (
-        <GlassCard className="space-y-3 rounded-[26px] p-4 sm:p-5">
+        <div className="space-y-3 rounded-[26px] border border-white/60 bg-white/82 p-4 shadow-[0_14px_34px_rgba(0,0,0,0.06)] backdrop-blur-md sm:p-5 dark:border-white/15 dark:bg-neutral-900/78">
           {isHistoricalRevision && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/12 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -694,7 +716,7 @@ export function ArticlePage({
             onStartAnnotate={(sentence, stance) => setAnnotateTarget({ sentence, stance })}
             onOpenThread={(sentence) => setThreadSentence(sentence)}
           />
-        </GlassCard>
+        </div>
       )}
 
       {activeTab === 'issues' && (
