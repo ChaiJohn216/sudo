@@ -9,10 +9,15 @@ import {
   annotateSentenceSchema,
   articleCoverSchema,
   createArticleSchema,
+  extractSentences,
   getSentence,
   issueCommentSchema,
   issueStateChangeSchema,
+  mergeMergeRequestSchema,
+  mergeRequestCommentSchema,
+  mergeRequestStateChangeSchema,
   openIssueSchema,
+  openMergeRequestSchema,
   replyCommentSchema,
   reviseArticleSchema,
   starArticleSchema,
@@ -23,7 +28,9 @@ import {
   type ArticleState,
   type LedgerState,
   type ReactionSummary,
+  type ReactionTargetType,
   type RevisionRecord,
+  type SentenceCarryover,
 } from '@ireport/core'
 import { SESSION_COOKIE_NAME, parseCookieHeader, verifySessionToken } from '../auth/session.js'
 import type { ServerConfig } from '../config.js'
@@ -83,6 +90,14 @@ export function toArticleCard(
       issueCount++
     }
   }
+  let mrCount = 0
+  let openMrCount = 0
+  for (const mrId of article.mr_ids) {
+    const mr = state.mergeRequestsById[mrId]
+    if (!mr) continue
+    mrCount++
+    if (mr.status === 'open') openMrCount++
+  }
   const viewerVote =
     viewerGithubId !== undefined ? (article.votesByUser[viewerGithubId]?.stance ?? null) : null
   return {
@@ -108,6 +123,8 @@ export function toArticleCard(
     fork_count: article.fork_ids.length,
     issue_count: issueCount,
     discussion_count: discussionCount,
+    mr_count: mrCount,
+    open_mr_count: openMrCount,
     annotation_count: article.annotation_count,
     reply_count: article.reply_count,
     created_at: article.created_at,
@@ -173,9 +190,50 @@ function buildUtf8Filename(title: string, fallbackId: string): string {
   return cleaned || fallbackId
 }
 
+function validateAndNormalizeCarryovers(
+  prevBodyMd: string,
+  nextBodyMd: string,
+  rawCarryovers:
+    | ReadonlyArray<{
+        from_sentence_hash: string
+        to_sentence_hash: string
+      }>
+    | undefined,
+): { ok: true; carryovers: SentenceCarryover[] } | { ok: false; error: string } {
+  if (!rawCarryovers || rawCarryovers.length === 0) {
+    return { ok: true, carryovers: [] }
+  }
+  const prevByHash = new Map(extractSentences(prevBodyMd).map((s) => [s.hash, s]))
+  const nextByHash = new Map(extractSentences(nextBodyMd).map((s) => [s.hash, s]))
+  const seen = new Set<string>()
+  const normalized: SentenceCarryover[] = []
+
+  for (const item of rawCarryovers) {
+    if (item.from_sentence_hash === item.to_sentence_hash) continue
+    const prevS = prevByHash.get(item.from_sentence_hash)
+    if (!prevS) {
+      return { ok: false, error: `评论保留映射中的原句哈希 ${item.from_sentence_hash} 不存在于上一修订版本中` }
+    }
+    const nextS = nextByHash.get(item.to_sentence_hash)
+    if (!nextS) {
+      return { ok: false, error: `评论保留映射中的新句哈希 ${item.to_sentence_hash} 不存在于更新后的正文中` }
+    }
+    const key = `${prevS.hash}->${nextS.hash}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    normalized.push({
+      from_sentence_hash: prevS.hash,
+      to_sentence_hash: nextS.hash,
+      from_sentence_text: prevS.text.slice(0, 500),
+      to_sentence_text: nextS.text.slice(0, 500),
+    })
+  }
+  return { ok: true, carryovers: normalized }
+}
+
 function getReactionsForTarget(
   state: LedgerState,
-  targetType: 'annotation' | 'reply' | 'issue' | 'issue_comment',
+  targetType: ReactionTargetType,
   targetId: string,
 ): ReactionSummary {
   switch (targetType) {
@@ -187,6 +245,10 @@ function getReactionsForTarget(
       return state.issuesById[targetId]?.reactions ?? {}
     case 'issue_comment':
       return state.issueCommentsById[targetId]?.reactions ?? {}
+    case 'mr':
+      return state.mergeRequestsById[targetId]?.reactions ?? {}
+    case 'mr_comment':
+      return state.mrCommentsById[targetId]?.reactions ?? {}
   }
 }
 
@@ -376,6 +438,8 @@ export function createArticleRoutes(
       ...(source ? { source } : {}),
       issue_count: card.issue_count,
       discussion_count: card.discussion_count,
+      mr_count: card.mr_count,
+      open_mr_count: card.open_mr_count,
       repo: ledger.getRepoInfo(),
     })
   })
@@ -486,6 +550,7 @@ export function createArticleRoutes(
     if (limited) return limited
 
     try {
+      let validatedCarryovers: SentenceCarryover[] = []
       const committed = await ledger.append(
         actor,
         'article.revised',
@@ -495,6 +560,7 @@ export function createArticleRoutes(
           ...(parsed.data.summary !== undefined ? { summary: parsed.data.summary } : {}),
           body_md: parsed.data.body_md,
           message: parsed.data.message,
+          ...(validatedCarryovers.length > 0 ? { sentence_carryovers: validatedCarryovers } : {}),
         }),
         (state) => {
           const article = state.articlesById[articleId]
@@ -505,6 +571,18 @@ export function createArticleRoutes(
           if (article.author.github_id !== actor.github_id) {
             return { ok: false, status: 403, error: '只有文章原作者可以提交修订' }
           }
+          const latestRev =
+            article.revisions.find((r) => r.seq === article.latest_revision_seq) ??
+            article.revisions[article.revisions.length - 1]
+          const check = validateAndNormalizeCarryovers(
+            latestRev?.body_md ?? '',
+            parsed.data.body_md,
+            parsed.data.sentence_carryovers,
+          )
+          if (!check.ok) {
+            return { ok: false, status: 400, error: check.error }
+          }
+          validatedCarryovers = check.carryovers
           return { ok: true }
         },
       )
@@ -1105,7 +1183,375 @@ export function createArticleRoutes(
     }
   })
 
-  // Toggle emoji reaction on annotation, reply, issue, or issue_comment
+  // List Merge Requests on an article
+  router.get('/articles/:id/mrs', (c) => {
+    const articleId = c.req.param('id')
+    const state = ledger.getState()
+    const article = state.articlesById[articleId]
+    if (!article) {
+      return c.json({ error: '文章不存在' }, 404)
+    }
+
+    const statusRaw = (c.req.query('state') ?? '').trim().toLowerCase()
+    if (
+      statusRaw &&
+      statusRaw !== 'all' &&
+      statusRaw !== 'open' &&
+      statusRaw !== 'merged' &&
+      statusRaw !== 'closed'
+    ) {
+      return c.json({ error: '无效的 state 参数（仅支持 open、merged 或 closed）' }, 400)
+    }
+
+    let items = article.mr_ids
+      .map((id) => state.mergeRequestsById[id])
+      .filter(Boolean)
+    if (statusRaw === 'open' || statusRaw === 'merged' || statusRaw === 'closed') {
+      items = items.filter((item) => item.status === statusRaw)
+    }
+    items = [...items].sort((a, b) => b.seq - a.seq)
+
+    return c.json({
+      items,
+      total: items.length,
+    })
+  })
+
+  // Get single Merge Request detail with base revision snapshot
+  router.get('/mrs/:id', (c) => {
+    const mrId = c.req.param('id')
+    const state = ledger.getState()
+    const mr = state.mergeRequestsById[mrId]
+    if (!mr) {
+      return c.json({ error: 'Merge Request 不存在' }, 404)
+    }
+    const article = state.articlesById[mr.article_id]
+    const baseRevision =
+      article?.revisions.find((r) => r.seq === mr.base_revision_seq) ?? null
+    const latestRevision =
+      article?.revisions.find((r) => r.seq === article.latest_revision_seq) ??
+      article?.revisions[article.revisions.length - 1] ??
+      null
+    return c.json({
+      mr,
+      baseRevision,
+      latestRevision,
+      latestRevisionSeq: article?.latest_revision_seq ?? null,
+    })
+  })
+
+  // Open a Merge Request (reader proposes edits to an article)
+  router.post('/articles/:id/mrs', async (c) => {
+    const actor = requireAuth(c)
+    if (!actor) return c.json({ error: '请先使用 GitHub 账号登录' }, 401)
+
+    const articleId = c.req.param('id')
+    const body = await c.req.json().catch(() => null)
+    const parsed = openMergeRequestSchema.safeParse(body)
+    if (!parsed.success) {
+      return c.json(
+        { error: parsed.error.issues[0]?.message ?? 'MR 参数无效', issues: parsed.error.issues },
+        400,
+      )
+    }
+
+    const limited = checkLimit(c, 'mr.open', actor)
+    if (limited) return limited
+
+    try {
+      let validatedCarryovers: SentenceCarryover[] = []
+      const committed = await ledger.append(
+        actor,
+        'mr.opened',
+        (seq) => ({
+          mr_id: `mr_${seq}`,
+          article_id: articleId,
+          base_revision_seq: parsed.data.base_revision_seq,
+          ...(parsed.data.source_fork_id ? { source_fork_id: parsed.data.source_fork_id } : {}),
+          title: parsed.data.title,
+          description: parsed.data.description,
+          ...(parsed.data.proposed_title !== undefined
+            ? { proposed_title: parsed.data.proposed_title }
+            : {}),
+          ...(parsed.data.proposed_summary !== undefined
+            ? { proposed_summary: parsed.data.proposed_summary }
+            : {}),
+          proposed_body_md: parsed.data.proposed_body_md,
+          ...(validatedCarryovers.length > 0 ? { sentence_carryovers: validatedCarryovers } : {}),
+        }),
+        (state) => {
+          const article = state.articlesById[articleId]
+          if (!article) return { ok: false, status: 404, error: '目标文章不存在' }
+          if (article.status === 'redacted') {
+            return { ok: false, status: 400, error: '该文章已完成合规脱敏，禁止提交 MR' }
+          }
+          const baseRev = article.revisions.find((r) => r.seq === parsed.data.base_revision_seq)
+          if (!baseRev) {
+            return { ok: false, status: 400, error: '指定的基线修订版本不存在' }
+          }
+          const titleChanged =
+            parsed.data.proposed_title !== undefined &&
+            parsed.data.proposed_title !== baseRev.title
+          const summaryChanged =
+            parsed.data.proposed_summary !== undefined &&
+            parsed.data.proposed_summary !== baseRev.summary
+          const bodyChanged = parsed.data.proposed_body_md !== baseRev.body_md
+          if (!titleChanged && !summaryChanged && !bodyChanged) {
+            return { ok: false, status: 400, error: '提交的 MR 内容与原文完全一致，请先做出修改' }
+          }
+          if (parsed.data.source_fork_id) {
+            const forkArt = state.articlesById[parsed.data.source_fork_id]
+            if (!forkArt || forkArt.forked_from?.article_id !== articleId) {
+              return { ok: false, status: 400, error: '指定的来源 Fork 不存在或不属于本文' }
+            }
+          }
+          const check = validateAndNormalizeCarryovers(
+            baseRev.body_md,
+            parsed.data.proposed_body_md,
+            parsed.data.sentence_carryovers,
+          )
+          if (!check.ok) {
+            return { ok: false, status: 400, error: check.error }
+          }
+          validatedCarryovers = check.carryovers
+          return { ok: true }
+        },
+      )
+      const mrId = (committed.event.payload as { mr_id: string }).mr_id
+      const mr = ledger.getState().mergeRequestsById[mrId]
+      return c.json(
+        {
+          mr,
+          seq: committed.event.seq,
+          event_hash: committed.event.event_hash,
+          commitSha: committed.commitSha,
+          commitUrl: committed.commitUrl,
+        },
+        201,
+      )
+    } catch (err) {
+      return handleWriteError(c, err, '创建 MR 写入账本失败，请稍后重试')
+    }
+  })
+
+  // Comment on a Merge Request
+  router.post('/mrs/:id/comments', async (c) => {
+    const actor = requireAuth(c)
+    if (!actor) return c.json({ error: '请先使用 GitHub 账号登录' }, 401)
+
+    const mrId = c.req.param('id')
+    const body = await c.req.json().catch(() => null)
+    const parsed = mergeRequestCommentSchema.safeParse(body)
+    if (!parsed.success) {
+      return c.json(
+        { error: parsed.error.issues[0]?.message ?? 'MR 评论参数无效', issues: parsed.error.issues },
+        400,
+      )
+    }
+
+    const limited = checkLimit(c, 'mr.comment', actor)
+    if (limited) return limited
+
+    try {
+      const committed = await ledger.append(
+        actor,
+        'mr.commented',
+        (seq) => ({
+          comment_id: `mrc_${seq}`,
+          mr_id: mrId,
+          body_md: parsed.data.body_md,
+        }),
+        (state) => {
+          const mr = state.mergeRequestsById[mrId]
+          if (!mr) return { ok: false, status: 404, error: '目标 MR 不存在' }
+          const article = state.articlesById[mr.article_id]
+          if (!article || article.status === 'redacted') {
+            return { ok: false, status: 400, error: '所属文章已完成合规脱敏，禁止评论' }
+          }
+          return { ok: true }
+        },
+      )
+      const commentId = (committed.event.payload as { comment_id: string }).comment_id
+      const state = ledger.getState()
+      return c.json(
+        {
+          comment: state.mrCommentsById[commentId],
+          mr: state.mergeRequestsById[mrId],
+          seq: committed.event.seq,
+          event_hash: committed.event.event_hash,
+          commitSha: committed.commitSha,
+          commitUrl: committed.commitUrl,
+        },
+        201,
+      )
+    } catch (err) {
+      return handleWriteError(c, err, '提交 MR 评论写入账本失败，请稍后重试')
+    }
+  })
+
+  // Merge an open MR into the article (article author ONLY)
+  router.post('/mrs/:id/merge', async (c) => {
+    const actor = requireAuth(c)
+    if (!actor) return c.json({ error: '请先使用 GitHub 账号登录' }, 401)
+
+    const mrId = c.req.param('id')
+    const rawText = await c.req.text().catch(() => '')
+    let rawBody: unknown = undefined
+    if (rawText.trim() !== '') {
+      try {
+        rawBody = JSON.parse(rawText)
+      } catch {
+        return c.json({ error: '请求体必须为合法 JSON' }, 400)
+      }
+    }
+    const parsed = mergeMergeRequestSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      return c.json(
+        { error: parsed.error.issues[0]?.message ?? '合并 MR 参数无效', issues: parsed.error.issues },
+        400,
+      )
+    }
+
+    const limited = checkLimit(c, 'article.revise', actor)
+    if (limited) return limited
+
+    try {
+      let validatedCarryovers: SentenceCarryover[] = []
+      const overrides = parsed.data
+      const committed = await ledger.append(
+        actor,
+        'mr.merged',
+        (_seq, state) => {
+          const mr = state.mergeRequestsById[mrId]!
+          const mergedBody = overrides?.merged_body_md ?? mr.proposed_body_md
+          const mergedTitle = overrides?.merged_title ?? mr.proposed_title
+          const mergedSummary = overrides?.merged_summary ?? mr.proposed_summary
+          const mergeMessage =
+            overrides?.merge_message ?? `Merge MR #${mr.seq}: ${mr.title}`.slice(0, 120)
+          return {
+            mr_id: mrId,
+            article_id: mr.article_id,
+            merge_message: mergeMessage,
+            ...(mergedTitle !== undefined ? { merged_title: mergedTitle } : {}),
+            ...(mergedSummary !== undefined ? { merged_summary: mergedSummary } : {}),
+            merged_body_md: mergedBody,
+            ...(validatedCarryovers.length > 0 ? { sentence_carryovers: validatedCarryovers } : {}),
+          }
+        },
+        (state) => {
+          const mr = state.mergeRequestsById[mrId]
+          if (!mr) return { ok: false, status: 404, error: '目标 MR 不存在' }
+          if (mr.status === 'merged') {
+            return { ok: false, status: 409, error: '该 MR 已经合并，无需重复操作' }
+          }
+          if (mr.status === 'closed') {
+            return { ok: false, status: 409, error: '该 MR 已关闭，请先重新打开后再合并' }
+          }
+          const article = state.articlesById[mr.article_id]
+          if (!article) return { ok: false, status: 404, error: '所属文章不存在' }
+          if (article.status === 'redacted') {
+            return { ok: false, status: 400, error: '所属文章已完成合规脱敏，禁止合并 MR' }
+          }
+          if (article.author.github_id !== actor.github_id) {
+            return { ok: false, status: 403, error: '只有文章原作者可以合并 MR' }
+          }
+          const latestRev =
+            article.revisions.find((r) => r.seq === article.latest_revision_seq) ??
+            article.revisions[article.revisions.length - 1]
+          const mergedBody = overrides?.merged_body_md ?? mr.proposed_body_md
+          const check = validateAndNormalizeCarryovers(
+            latestRev?.body_md ?? '',
+            mergedBody,
+            overrides?.sentence_carryovers,
+          )
+          if (!check.ok) {
+            return { ok: false, status: 400, error: check.error }
+          }
+          validatedCarryovers = check.carryovers
+          return { ok: true }
+        },
+      )
+      const state = ledger.getState()
+      const mr = state.mergeRequestsById[mrId]
+      const article = state.articlesById[mr.article_id]
+      const revision =
+        article.revisions.find((r) => r.seq === committed.event.seq) ??
+        article.revisions[article.revisions.length - 1]
+      return c.json(
+        {
+          mr,
+          article,
+          revision,
+          seq: committed.event.seq,
+          event_hash: committed.event.event_hash,
+          commitSha: committed.commitSha,
+          commitUrl: committed.commitUrl,
+        },
+        201,
+      )
+    } catch (err) {
+      return handleWriteError(c, err, '合并 MR 写入账本失败，请稍后重试')
+    }
+  })
+
+  // Close or reopen a non-merged MR (article author or MR author only)
+  router.post('/mrs/:id/state', async (c) => {
+    const actor = requireAuth(c)
+    if (!actor) return c.json({ error: '请先使用 GitHub 账号登录' }, 401)
+
+    const mrId = c.req.param('id')
+    const body = await c.req.json().catch(() => null)
+    const parsed = mergeRequestStateChangeSchema.safeParse(body)
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues[0]?.message ?? 'MR 状态参数无效' }, 400)
+    }
+
+    const limited = checkLimit(c, 'mr.comment', actor)
+    if (limited) return limited
+
+    try {
+      const committed = await ledger.append(
+        actor,
+        'mr.state_changed',
+        () => ({
+          mr_id: mrId,
+          state: parsed.data.state,
+          ...(parsed.data.note ? { note: parsed.data.note } : {}),
+        }),
+        (state) => {
+          const mr = state.mergeRequestsById[mrId]
+          if (!mr) return { ok: false, status: 404, error: '目标 MR 不存在' }
+          if (mr.status === 'merged') {
+            return { ok: false, status: 409, error: '已合并的 MR 状态不可更改' }
+          }
+          const article = state.articlesById[mr.article_id]
+          if (!article || article.status === 'redacted') {
+            return { ok: false, status: 400, error: '所属文章已完成合规脱敏' }
+          }
+          const isOpener = mr.author.github_id === actor.github_id
+          const isAuthor = article.author.github_id === actor.github_id
+          if (!isOpener && !isAuthor) {
+            return { ok: false, status: 403, error: '只有文章原作者或 MR 发起人可以变更状态' }
+          }
+          return { ok: true }
+        },
+      )
+      return c.json(
+        {
+          mr: ledger.getState().mergeRequestsById[mrId],
+          seq: committed.event.seq,
+          event_hash: committed.event.event_hash,
+          commitSha: committed.commitSha,
+          commitUrl: committed.commitUrl,
+        },
+        201,
+      )
+    } catch (err) {
+      return handleWriteError(c, err, '变更 MR 状态写入账本失败，请稍后重试')
+    }
+  })
+
+  // Toggle emoji reaction on annotation, reply, issue, issue_comment, mr, or mr_comment
   router.post('/reactions', async (c) => {
     const actor = requireAuth(c)
     if (!actor) return c.json({ error: '请先使用 GitHub 账号登录' }, 401)
@@ -1148,10 +1594,18 @@ export function createArticleRoutes(
             const iss = state.issuesById[target_id]
             if (!iss) return { ok: false, status: 404, error: '目标 Issue 不存在' }
             articleId = iss.article_id
-          } else {
+          } else if (target_type === 'issue_comment') {
             const ic = state.issueCommentsById[target_id]
             if (!ic) return { ok: false, status: 404, error: '目标 Issue 评论不存在' }
             articleId = state.issuesById[ic.issue_id]?.article_id
+          } else if (target_type === 'mr') {
+            const mr = state.mergeRequestsById[target_id]
+            if (!mr) return { ok: false, status: 404, error: '目标 MR 不存在' }
+            articleId = mr.article_id
+          } else {
+            const mc = state.mrCommentsById[target_id]
+            if (!mc) return { ok: false, status: 404, error: '目标 MR 评论不存在' }
+            articleId = state.mergeRequestsById[mc.mr_id]?.article_id
           }
           const article = articleId ? state.articlesById[articleId] : undefined
           if (!article || article.status === 'redacted') {

@@ -9,6 +9,8 @@ import {
   type HeadPointer,
 } from '@ireport/core'
 import { parseSafeMarkdown } from '../components/SafeMarkdown'
+import { carryoverPairKey } from '../components/reader/CarryoverPicker'
+import { parseHashRoute } from '../lib/api'
 import { parseGitHubRepoInput, verifyFromRawGitHub } from '../lib/raw-verifier'
 
 const sampleActor: ActorSnapshot = {
@@ -155,5 +157,15 @@ describe('verifyFromRawGitHub — browser direct CORS raw verification & backend
       repo: 'ireport-ledger',
       branch: 'prod-v2',
     })
+
+    // Parses MR tab route & carryover key cleanly
+    expect(parseHashRoute('#/a/art_42/mrs')).toEqual({
+      view: 'article',
+      articleId: 'art_42',
+      articleTab: 'mrs',
+    })
+    expect(carryoverPairKey('0123456789abcdef', 'fedcba9876543210')).toBe(
+      '0123456789abcdef->fedcba9876543210',
+    )
   })
 })

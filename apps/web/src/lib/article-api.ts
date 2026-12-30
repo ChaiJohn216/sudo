@@ -11,12 +11,16 @@ import {
   type IssueKind,
   type IssueOpenState,
   type IssueState,
+  type MergeRequestCommentState,
+  type MergeRequestState,
+  type MergeRequestStatus,
   type ReactionEmoji,
   type ReactionSummary,
   type ReactionTargetType,
   type ReplyState,
   type RevisionRecord,
   type SentenceAggregate,
+  type SentenceCarryover,
   type StickerSeed,
 } from '@ireport/core'
 
@@ -44,6 +48,10 @@ export interface ArticleDetailResponse {
   replies: ReplyState[]
   forks: ArticleCardDto[]
   source?: ArticleCardDto | null
+  issue_count?: number
+  discussion_count?: number
+  mr_count?: number
+  open_mr_count?: number
   vote_up_weight?: number
   vote_down_weight?: number
   vote_up_count?: number
@@ -313,6 +321,84 @@ export const articleApi = {
       {
         method: 'POST',
         body: JSON.stringify({ state }),
+      },
+    ),
+
+  listMergeRequests: async (
+    articleId: string,
+    state?: MergeRequestStatus,
+  ): Promise<MergeRequestState[]> => {
+    const query = state ? `?state=${encodeURIComponent(state)}` : ''
+    const res = await readerFetch<{ items: MergeRequestState[] }>(
+      `/api/articles/${encodeURIComponent(articleId)}/mrs${query}`,
+    )
+    return Array.isArray(res.items) ? res.items : []
+  },
+
+  getMergeRequest: (mrId: string) =>
+    readerFetch<{
+      mr: MergeRequestState
+      baseRevision: RevisionRecord | null
+      latestRevision: RevisionRecord | null
+      latestRevisionSeq: number | null
+    }>(`/api/mrs/${encodeURIComponent(mrId)}`),
+
+  openMergeRequest: (
+    articleId: string,
+    payload: {
+      base_revision_seq: number
+      source_fork_id?: string
+      title: string
+      description: string
+      proposed_title?: string
+      proposed_summary?: string
+      proposed_body_md: string
+      sentence_carryovers?: Array<Pick<SentenceCarryover, 'from_sentence_hash' | 'to_sentence_hash'>>
+    },
+  ) =>
+    readerFetch<WriteEventMeta & { mr: MergeRequestState }>(
+      `/api/articles/${encodeURIComponent(articleId)}/mrs`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  commentMergeRequest: (mrId: string, payload: { body_md: string }) =>
+    readerFetch<WriteEventMeta & { comment?: MergeRequestCommentState; mr?: MergeRequestState }>(
+      `/api/mrs/${encodeURIComponent(mrId)}/comments`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  mergeMergeRequest: (
+    mrId: string,
+    payload?: {
+      merge_message?: string
+      merged_title?: string
+      merged_summary?: string
+      merged_body_md?: string
+      sentence_carryovers?: Array<Pick<SentenceCarryover, 'from_sentence_hash' | 'to_sentence_hash'>>
+    },
+  ) =>
+    readerFetch<
+      WriteEventMeta & { mr: MergeRequestState; article: ArticleState; revision: RevisionRecord }
+    >(`/api/mrs/${encodeURIComponent(mrId)}/merge`, {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }),
+
+  changeMergeRequestState: (
+    mrId: string,
+    payload: { state: 'open' | 'closed'; note?: string },
+  ) =>
+    readerFetch<WriteEventMeta & { mr: MergeRequestState }>(
+      `/api/mrs/${encodeURIComponent(mrId)}/state`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
       },
     ),
 }

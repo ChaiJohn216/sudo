@@ -1,8 +1,10 @@
 import { PenSquare, RefreshCw, Search, Tag } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArticleCard } from '@/components/ArticleCard'
-import { GlassButton, GlassCard, GlassTabs } from '@/components/liquid-glass'
+import { GlassButton } from '@/components/liquid-glass/glass-button'
+import { GlassCard } from '@/components/liquid-glass/glass-card'
 import { GlassInput } from '@/components/liquid-glass/glass-input'
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
 import { api, type ArticleCardDto, type FeedTab } from '@/lib/api'
 import { distributeMasonry } from '@/lib/masonry'
 

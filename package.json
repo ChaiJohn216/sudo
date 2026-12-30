@@ -10,7 +10,9 @@
   "scripts": {
     "dev:server": "pnpm --filter @ireport/server dev",
     "dev:web": "pnpm --filter @ireport/web dev",
+    "start": "node apps/server/dist/index.js",
     "build": "pnpm --filter @ireport/core build && pnpm --filter @ireport/web build && pnpm --filter @ireport/server build",
+    "stage:cloudrun": "node scripts/stage-cloudrun.mjs",
     "typecheck": "pnpm --filter @ireport/core typecheck && pnpm --filter @ireport/server typecheck && pnpm --filter @ireport/web typecheck",
     "test": "pnpm --filter @ireport/core build && pnpm --filter @ireport/core test && pnpm --filter @ireport/server test && pnpm --filter @ireport/web test",
     "ledger:init": "tsx scripts/init-ledger.ts",

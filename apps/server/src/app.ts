@@ -1,11 +1,13 @@
 import fs from 'node:fs'
-import path from 'node:path'
-import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { ServerConfig } from './config.js'
 import type { LedgerService } from './ledger/store.js'
 import { MemoryRateLimiter } from './middleware/rate-limit.js'
+import {
+  createOptimizedStaticServer,
+  createResponseCompression,
+} from './middleware/static-compress.js'
 import { createArticleRoutes } from './routes/articles.js'
 import { buildAuthMePayload, createAuthRoutes } from './routes/auth.js'
 import { createChainRoutes } from './routes/chain.js'
@@ -41,6 +43,9 @@ export function createApp(deps: {
     c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
   })
 
+  // Brotli / Gzip response compression for API JSON & text payloads (>= 1 KB)
+  app.use('/api/*', createResponseCompression())
+
   // Cap API request bodies at 1 MB to support long-form Markdown articles (up to 200k chars) while guarding memory
   app.use(
     '/api/*',
@@ -51,10 +56,15 @@ export function createApp(deps: {
   )
 
   // Defense-in-depth Origin check for state-changing POST requests
+  const allowedOrigins = new Set(
+    (deps.config.allowedOrigins?.length ? deps.config.allowedOrigins : [deps.config.publicOrigin]).map(
+      (origin) => origin.replace(/\/$/, ''),
+    ),
+  )
   app.use('/api/*', async (c, next) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.method !== 'OPTIONS') {
       const origin = c.req.header('origin')
-      if (origin && origin.replace(/\/$/, '') !== deps.config.publicOrigin) {
+      if (origin && !allowedOrigins.has(origin.replace(/\/$/, ''))) {
         return c.json({ error: '跨站请求来源被拒绝' }, 403)
       }
     }
@@ -69,20 +79,13 @@ export function createApp(deps: {
   app.route('/api', createArticleRoutes(deps.config, deps.ledger, rateLimiter))
   app.route('/api', createReportRoutes(deps.config, deps.ledger, rateLimiter))
 
-  // Serve built SPA static bundle when present (cache index.html once at startup)
+  // Serve built SPA static bundle with Brotli/Gzip pre-compression, ETag 304, and immutable /assets/* cache headers
   const staticDir = deps.config.staticDir
   if (staticDir && fs.existsSync(staticDir)) {
-    const relRoot = path.relative(process.cwd(), staticDir) || '.'
-    const indexPath = path.join(staticDir, 'index.html')
-    const cachedIndexHtml = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : null
-    app.use('/*', serveStatic({ root: relRoot }))
-    app.get('*', (c) => {
-      if (c.req.path.startsWith('/api/')) {
-        return c.json({ error: 'Not Found' }, 404)
-      }
-      if (!cachedIndexHtml) return c.text('SPA bundle missing', 404)
-      return c.html(cachedIndexHtml)
-    })
+    const { serveAsset, serveSpaFallback } = createOptimizedStaticServer(staticDir)
+    app.use('/*', serveAsset)
+    app.get('*', serveSpaFallback)
+    app.on('HEAD', '*', serveSpaFallback)
   }
 
   return app

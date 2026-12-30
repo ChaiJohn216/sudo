@@ -1,5 +1,6 @@
 import type {
   ActorSnapshot,
+  AnnotationState,
   ArticleCardDto,
   ArticleCover,
   ArticleState,
@@ -8,13 +9,16 @@ import type {
   GenesisBlock,
   HeadPointer,
   LedgerEntry,
+  ReplyState,
   RevisionRecord,
+  SentenceAggregate,
+  SentenceCarryover,
 } from '@ireport/core'
 
 export type { ArticleCardDto, ArticleCover, ArticleState, ArticleVoteStance, RevisionRecord }
 
 export type FeedTab = 'recommend' | 'latest' | 'hot'
-export type ArticleTab = 'article' | 'issues' | 'discussions' | 'history' | 'forks'
+export type ArticleTab = 'article' | 'mrs' | 'issues' | 'discussions' | 'history' | 'forks'
 
 export type ParsedHashRoute =
   | { view: 'feed' }
@@ -27,7 +31,7 @@ export function parseHashRoute(rawHash: string): ParsedHashRoute {
   const hash = rawHash.trim()
 
   const articleMatch =
-    /^#\/a\/([a-zA-Z0-9_-]+)(?:\/(issues|discussions|history|forks))?\/?(?:\?.*)?$/.exec(hash)
+    /^#\/a\/([a-zA-Z0-9_-]+)(?:\/(mrs|issues|discussions|history|forks))?\/?(?:\?.*)?$/.exec(hash)
   if (articleMatch) {
     return {
       view: 'article',
@@ -117,8 +121,11 @@ export interface ArticleListResponse {
 }
 
 export interface ArticleDetailForEditResponse {
-  article: ArticleState | ArticleCardDto
+  article: ArticleState
   revision: RevisionRecord
+  sentenceAggregates?: SentenceAggregate[]
+  annotations?: AnnotationState[]
+  replies?: ReplyState[]
 }
 
 export interface ChainStatusResponse {
@@ -224,6 +231,7 @@ export const api = {
       summary?: string
       body_md: string
       message: string
+      sentence_carryovers?: Array<Pick<SentenceCarryover, 'from_sentence_hash' | 'to_sentence_hash'>>
     },
   ) =>
     apiFetch<{

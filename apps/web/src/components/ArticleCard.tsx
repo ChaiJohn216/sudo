@@ -2,7 +2,7 @@ import { formatVoteWeight } from '@ireport/core'
 import { GitFork, Heart, MessageCircle, ShieldOff, ThumbsDown, ThumbsUp } from 'lucide-react'
 import { memo, useMemo, useState, type CSSProperties } from 'react'
 import { CoverArt } from '@/components/CoverArt'
-import { GlassCard } from '@/components/liquid-glass'
+import { GlassCard } from '@/components/liquid-glass/glass-card'
 import {
   buildArticleVoteAriaLabel,
   computeVoteBarPercent,

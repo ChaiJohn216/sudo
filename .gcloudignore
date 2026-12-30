@@ -1,0 +1,18 @@
+# Cloud Run Starter Tier (--no-build) upload ignore list
+# Keeps built dist outputs and runtime node_modules while excluding git, secrets, and caches.
+.git/
+.github/
+.env
+.env.*
+.local-ledger/
+.local-ledger-*/
+.superpowers/
+deploy-cloudrun/
+coverage/
+*.log
+.DS_Store
+docs/
+scripts/
+**/__tests__/
+**/*.test.ts
+**/*.test.tsx

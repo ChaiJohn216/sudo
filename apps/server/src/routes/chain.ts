@@ -41,6 +41,7 @@ export function createChainRoutes(
         totalArticles: state.articleOrder.length,
         totalAnnotations: Object.keys(state.annotationsById).length,
         totalIssues: Object.keys(state.issuesById).length,
+        totalMergeRequests: Object.keys(state.mergeRequestsById).length,
         totalReports: state.reportOrder.length,
         totalDisputes: Object.keys(state.disputesById).length,
       },

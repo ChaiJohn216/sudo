@@ -288,4 +288,49 @@ describe('iReport API end-to-end ledger & governance flow', () => {
       loadConfig({ LEDGER_SYNC_INTERVAL_MS: 'abc', LEDGER_MODE: 'local-git' }),
     ).toThrow(/LEDGER_SYNC_INTERVAL_MS/i)
   })
+
+  it('allows configured ALLOWED_ORIGINS alongside PUBLIC_ORIGIN while still rejecting foreign origins', async () => {
+    const cfg = loadConfig({
+      LEDGER_MODE: 'local-git',
+      PUBLIC_ORIGIN: 'https://sudo-forum.cloud.run/',
+      ALLOWED_ORIGINS: 'https://sudo-abc.run.app/ , https://sudo-forum.cloud.run',
+    })
+    expect(cfg.publicOrigin).toBe('https://sudo-forum.cloud.run')
+    expect(cfg.allowedOrigins).toEqual([
+      'https://sudo-forum.cloud.run',
+      'https://sudo-abc.run.app',
+    ])
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ireport-origin-test-'))
+    tempDirs.push(dir)
+    const store = new LocalGitLedgerStore(dir)
+    const ledger = new LedgerService(store, { syncIntervalMs: 0 })
+    await ledger.init()
+    const app = createApp({
+      config: {
+        ...cfg,
+        localLedgerDir: dir,
+        enableDevAuth: true,
+      },
+      ledger,
+    })
+
+    const allowedRes = await app.request('/api/auth/logout', {
+      method: 'POST',
+      headers: { Origin: 'https://sudo-abc.run.app' },
+    })
+    expect(allowedRes.status).toBe(200)
+
+    const primaryRes = await app.request('/api/auth/logout', {
+      method: 'POST',
+      headers: { Origin: 'https://sudo-forum.cloud.run' },
+    })
+    expect(primaryRes.status).toBe(200)
+
+    const blockedRes = await app.request('/api/auth/logout', {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example.com' },
+    })
+    expect(blockedRes.status).toBe(403)
+  })
 })

@@ -10,6 +10,25 @@ export default defineConfig({
       '@': resolve(__dirname, 'src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) {
+            return 'vendor-react'
+          }
+          if (
+            id.includes('/components/liquid-glass/engine') ||
+            id.includes('/components/liquid-glass/dom-snapshot') ||
+            id.includes('/components/liquid-glass/glass-layer') ||
+            id.includes('/components/liquid-glass/glass-surface')
+          ) {
+            return 'glass-engine'
+          }
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

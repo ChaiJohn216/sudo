@@ -1,9 +1,9 @@
 import { Home, PenSquare, ShieldCheck, User } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { AmbientBackdrop } from '@/components/AmbientBackdrop'
-import { AuthSheet } from '@/components/AuthSheet'
 import { Logo } from '@/components/brand'
-import { GlassButton, GlassSurfaceProvider } from '@/components/liquid-glass'
+import { GlassButton } from '@/components/liquid-glass/glass-button'
+import { GlassSurfaceProvider } from '@/components/liquid-glass/glass-surface'
 import { GlassTabBar } from '@/components/liquid-glass/glass-tab-bar'
 import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 import {
@@ -14,11 +14,36 @@ import {
   type AuthMeResponse,
   type ParsedHashRoute,
 } from '@/lib/api'
-import { ArticlePage } from '@/pages/ArticlePage'
-import { AuditPage } from '@/pages/AuditPage'
 import { FeedPage } from '@/pages/FeedPage'
-import { ProfilePage } from '@/pages/ProfilePage'
-import { WritePage } from '@/pages/WritePage'
+
+const ArticlePage = lazy(() =>
+  import('@/pages/ArticlePage').then((m) => ({ default: m.ArticlePage })),
+)
+const WritePage = lazy(() =>
+  import('@/pages/WritePage').then((m) => ({ default: m.WritePage })),
+)
+const AuditPage = lazy(() =>
+  import('@/pages/AuditPage').then((m) => ({ default: m.AuditPage })),
+)
+const ProfilePage = lazy(() =>
+  import('@/pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
+)
+const AuthSheet = lazy(() =>
+  import('@/components/AuthSheet').then((m) => ({ default: m.AuthSheet })),
+)
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      aria-label="页面加载中"
+      className="space-y-3 rounded-[26px] border border-white/55 bg-white/74 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.06)] backdrop-blur-md dark:border-white/14 dark:bg-neutral-900/72"
+    >
+      <div className="h-5 w-2/5 animate-pulse rounded-lg bg-black/[0.08] dark:bg-white/[0.1]" />
+      <div className="h-3.5 w-4/5 animate-pulse rounded-lg bg-black/[0.06] dark:bg-white/[0.08]" />
+      <div className="h-28 w-full animate-pulse rounded-2xl bg-black/[0.05] dark:bg-white/[0.06]" />
+    </div>
+  )
+}
 
 export { formatArticleHash, parseHashRoute, type ParsedHashRoute }
 
@@ -47,11 +72,27 @@ export function App() {
     devPersonas: [],
   })
   const [authOpen, setAuthOpen] = useState(false)
+  const [authMounted, setAuthMounted] = useState(false)
+  const openAuthSheet = useCallback(() => {
+    setAuthMounted(true)
+    setAuthOpen(true)
+  }, [])
   const [avatarBroken, setAvatarBroken] = useState(false)
   const [chainHealth, setChainHealth] = useState<
     'VERIFIED' | 'VERIFIED_WITH_TOMBSTONES' | 'TAMPER_DETECTED'
   >('VERIFIED')
   const [refreshSignal, setRefreshSignal] = useState(0)
+  const [pendingMrHandoff, setPendingMrHandoff] = useState<{
+    targetArticleId: string
+    proposal: {
+      sourceForkId?: string
+      title?: string
+      description?: string
+      proposedTitle?: string
+      proposedSummary?: string
+      proposedBodyMd?: string
+    }
+  } | null>(null)
 
   useEffect(() => {
     const root = document.documentElement
@@ -101,6 +142,24 @@ export function App() {
     }
     window.scrollTo(0, 0)
   }, [])
+
+  const openMrFromFork = useCallback(
+    (
+      targetArticleId: string,
+      proposal: {
+        sourceForkId?: string
+        title?: string
+        description?: string
+        proposedTitle?: string
+        proposedSummary?: string
+        proposedBodyMd?: string
+      },
+    ) => {
+      setPendingMrHandoff({ targetArticleId, proposal })
+      openArticle(targetArticleId, 'mrs')
+    },
+    [openArticle],
+  )
 
   const openWrite = useCallback((editArticleId?: string | null) => {
     const editId = editArticleId ?? null
@@ -211,7 +270,7 @@ export function App() {
                 <span className="max-w-[96px] truncate">{authInfo.user.github_login}</span>
               </button>
             ) : (
-              <GlassButton size="sm" aria-label="登录 GitHub" onClick={() => setAuthOpen(true)}>
+              <GlassButton size="sm" aria-label="登录 GitHub" onClick={openAuthSheet}>
                 登录
               </GlassButton>
             )}
@@ -220,49 +279,60 @@ export function App() {
 
         {/* Active view */}
         <main>
-          {route.view === 'article' ? (
-            <ArticlePage
-              key={route.articleId}
-              articleId={route.articleId}
-              initialTab={route.articleTab}
-              currentUser={authInfo.user}
-              onBack={goFeed}
-              onNeedLogin={() => setAuthOpen(true)}
-              onLedgerChanged={notifyLedgerChanged}
-              onOpenArticle={openArticle}
-              onEditArticle={(id: string) => openWrite(id)}
-            />
-          ) : route.view === 'feed' ? (
+          {route.view === 'feed' ? (
             <FeedPage
               refreshSignal={refreshSignal}
               currentUserId={authInfo.user?.github_id ?? null}
               onSelectArticle={openArticle}
               onWriteClick={openNewWrite}
             />
-          ) : route.view === 'write' ? (
-            <WritePage
-              key={route.editArticleId ?? 'new'}
-              currentUser={authInfo.user}
-              editArticleId={route.editArticleId}
-              onNeedLogin={() => setAuthOpen(true)}
-              onPublished={(id) => {
-                notifyLedgerChanged()
-                openArticle(id)
-              }}
-              onCancelEdit={(id) => openArticle(id)}
-            />
-          ) : route.view === 'audit' ? (
-            <AuditPage refreshSignal={refreshSignal} />
           ) : (
-            <ProfilePage
-              authInfo={authInfo}
-              darkMode={darkMode}
-              onToggleDark={setDarkMode}
-              onOpenAuth={() => setAuthOpen(true)}
-              onLoggedOut={() => {
-                setAuthInfo((prev) => ({ ...prev, user: null, vote_weight: null }))
-              }}
-            />
+            <Suspense fallback={<RouteLoadingFallback />}>
+              {route.view === 'article' ? (
+                <ArticlePage
+                  key={route.articleId}
+                  articleId={route.articleId}
+                  initialTab={route.articleTab}
+                  currentUser={authInfo.user}
+                  initialMrProposal={
+                    pendingMrHandoff?.targetArticleId === route.articleId
+                      ? pendingMrHandoff.proposal
+                      : null
+                  }
+                  onConsumeMrProposal={() => setPendingMrHandoff(null)}
+                  onProposeMrToUpstream={openMrFromFork}
+                  onBack={goFeed}
+                  onNeedLogin={openAuthSheet}
+                  onLedgerChanged={notifyLedgerChanged}
+                  onOpenArticle={openArticle}
+                  onEditArticle={(id: string) => openWrite(id)}
+                />
+              ) : route.view === 'write' ? (
+                <WritePage
+                  key={route.editArticleId ?? 'new'}
+                  currentUser={authInfo.user}
+                  editArticleId={route.editArticleId}
+                  onNeedLogin={openAuthSheet}
+                  onPublished={(id) => {
+                    notifyLedgerChanged()
+                    openArticle(id)
+                  }}
+                  onCancelEdit={(id) => openArticle(id)}
+                />
+              ) : route.view === 'audit' ? (
+                <AuditPage refreshSignal={refreshSignal} />
+              ) : (
+                <ProfilePage
+                  authInfo={authInfo}
+                  darkMode={darkMode}
+                  onToggleDark={setDarkMode}
+                  onOpenAuth={openAuthSheet}
+                  onLoggedOut={() => {
+                    setAuthInfo((prev) => ({ ...prev, user: null, vote_weight: null }))
+                  }}
+                />
+              )}
+            </Suspense>
           )}
         </main>
         </div>
@@ -281,15 +351,19 @@ export function App() {
           />
         </div>
 
-        <AuthSheet
-          open={authOpen}
-          onOpenChange={setAuthOpen}
-          authInfo={authInfo}
-          onAuthenticated={(user) => {
-            setAuthInfo((prev) => ({ ...prev, user, vote_weight: null }))
-            void refreshHeader()
-          }}
-        />
+        {authMounted && (
+          <Suspense fallback={null}>
+            <AuthSheet
+              open={authOpen}
+              onOpenChange={setAuthOpen}
+              authInfo={authInfo}
+              onAuthenticated={(user) => {
+                setAuthInfo((prev) => ({ ...prev, user, vote_weight: null }))
+                void refreshHeader()
+              }}
+            />
+          </Suspense>
+        )}
       </div>
     </GlassSurfaceProvider>
   )

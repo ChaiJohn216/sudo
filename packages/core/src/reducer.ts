@@ -16,6 +16,8 @@ import {
   type IssueState,
   type LedgerEntry,
   type LedgerState,
+  type MergeRequestCommentState,
+  type MergeRequestState,
   type ReactionEmoji,
   type ReactionSummary,
   type ReplyState,
@@ -72,6 +74,8 @@ export function reduceLedger(
   const repliesById: Record<string, ReplyState> = {}
   const issuesById: Record<string, IssueState> = {}
   const issueCommentsById: Record<string, IssueCommentState> = {}
+  const mergeRequestsById: Record<string, MergeRequestState> = {}
+  const mrCommentsById: Record<string, MergeRequestCommentState> = {}
   const sentenceAggregates: Record<string, Record<string, SentenceAggregate>> = {}
 
   const starsByArticle = new Map<string, Set<number>>()
@@ -329,6 +333,7 @@ export function reduceLedger(
           vote_score: 0,
           fork_ids: [],
           issue_ids: [],
+          mr_ids: [],
           annotation_ids: [],
           annotation_count: 0,
           reply_count: 0,
@@ -379,6 +384,11 @@ export function reduceLedger(
             ? REDACTED_PLACEHOLDER
             : p.message
 
+        const carryovers =
+          p.sentence_carryovers && p.sentence_carryovers.length > 0 && !redacted
+            ? p.sentence_carryovers.map((c) => ({ ...c }))
+            : undefined
+
         article.revisions.push({
           seq: entry.seq,
           event_hash: hash,
@@ -387,6 +397,7 @@ export function reduceLedger(
           summary: nextSummary,
           body_md: nextBody,
           message: nextMessage,
+          ...(carryovers ? { sentence_carryovers: carryovers } : {}),
           redacted: redacted || undefined,
           tombstoneNote: tombstone?.public_note,
         })
@@ -679,6 +690,181 @@ export function reduceLedger(
         break
       }
 
+      case 'mr.opened': {
+        const p = entry.payload
+        const article = articlesById[p.article_id]
+        if (!article) break
+        if (article.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+        if (!article.revisions.some((r) => r.seq === p.base_revision_seq)) break
+
+        const title =
+          redacted && tombstone?.redacted_fields.includes('title')
+            ? REDACTED_PLACEHOLDER
+            : p.title
+        const description =
+          redacted && tombstone?.redacted_fields.includes('description')
+            ? REDACTED_PLACEHOLDER
+            : p.description
+        const proposed_title =
+          p.proposed_title !== undefined
+            ? redacted && tombstone?.redacted_fields.includes('proposed_title')
+              ? REDACTED_PLACEHOLDER
+              : p.proposed_title
+            : undefined
+        const proposed_summary =
+          p.proposed_summary !== undefined
+            ? redacted && tombstone?.redacted_fields.includes('proposed_summary')
+              ? REDACTED_PLACEHOLDER
+              : p.proposed_summary
+            : undefined
+        const proposed_body_md =
+          redacted && tombstone?.redacted_fields.includes('proposed_body_md')
+            ? REDACTED_PLACEHOLDER
+            : p.proposed_body_md
+
+        const mr: MergeRequestState = {
+          mr_id: p.mr_id,
+          article_id: p.article_id,
+          base_revision_seq: p.base_revision_seq,
+          ...(p.source_fork_id ? { source_fork_id: p.source_fork_id } : {}),
+          title,
+          description,
+          ...(proposed_title !== undefined ? { proposed_title } : {}),
+          ...(proposed_summary !== undefined ? { proposed_summary } : {}),
+          proposed_body_md,
+          ...(p.sentence_carryovers && p.sentence_carryovers.length > 0 && !redacted
+            ? { sentence_carryovers: p.sentence_carryovers.map((c) => ({ ...c })) }
+            : {}),
+          author: entry.actor,
+          timestamp: entry.timestamp,
+          seq: entry.seq,
+          event_hash: hash,
+          status: 'open',
+          comments: [],
+          reactions: {},
+          updated_at: entry.timestamp,
+          redacted: redacted || undefined,
+          tombstoneNote: tombstone?.public_note,
+        }
+        mergeRequestsById[p.mr_id] = mr
+        article.mr_ids.push(p.mr_id)
+        break
+      }
+
+      case 'mr.commented': {
+        const p = entry.payload
+        const mr = mergeRequestsById[p.mr_id]
+        if (!mr) break
+        const article = articlesById[mr.article_id]
+        if (article?.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+
+        const body_md =
+          redacted && tombstone?.redacted_fields.includes('body_md')
+            ? REDACTED_PLACEHOLDER
+            : p.body_md
+
+        const comment: MergeRequestCommentState = {
+          comment_id: p.comment_id,
+          mr_id: p.mr_id,
+          body_md,
+          author: entry.actor,
+          timestamp: entry.timestamp,
+          seq: entry.seq,
+          event_hash: hash,
+          reactions: {},
+          redacted: redacted || undefined,
+          tombstoneNote: tombstone?.public_note,
+        }
+        mr.comments.push(comment)
+        mrCommentsById[p.comment_id] = comment
+        mr.updated_at = entry.timestamp
+        break
+      }
+
+      case 'mr.merged': {
+        const p = entry.payload
+        const mr = mergeRequestsById[p.mr_id]
+        if (!mr || mr.status !== 'open') break
+        const article = articlesById[mr.article_id]
+        if (!article || article.article_id !== p.article_id) break
+        if (entry.actor.github_id !== article.author.github_id) break
+        if (article.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+
+        const nextTitle =
+          p.merged_title !== undefined
+            ? redacted && tombstone?.redacted_fields.includes('merged_title')
+              ? REDACTED_PLACEHOLDER
+              : p.merged_title
+            : article.title
+        const nextSummary =
+          p.merged_summary !== undefined
+            ? redacted && tombstone?.redacted_fields.includes('merged_summary')
+              ? REDACTED_PLACEHOLDER
+              : p.merged_summary
+            : article.summary
+        const nextBody =
+          redacted && tombstone?.redacted_fields.includes('merged_body_md')
+            ? REDACTED_PLACEHOLDER
+            : p.merged_body_md
+        const nextMessage =
+          redacted && tombstone?.redacted_fields.includes('merge_message')
+            ? REDACTED_PLACEHOLDER
+            : p.merge_message
+        const carryovers =
+          p.sentence_carryovers && p.sentence_carryovers.length > 0 && !redacted
+            ? p.sentence_carryovers.map((c) => ({ ...c }))
+            : undefined
+
+        article.revisions.push({
+          seq: entry.seq,
+          event_hash: hash,
+          timestamp: entry.timestamp,
+          title: nextTitle,
+          summary: nextSummary,
+          body_md: nextBody,
+          message: nextMessage,
+          ...(carryovers ? { sentence_carryovers: carryovers } : {}),
+          merged_mr_id: mr.mr_id,
+          contributor: mr.author,
+          redacted: redacted || undefined,
+          tombstoneNote: tombstone?.public_note,
+        })
+        article.title = nextTitle
+        article.summary = nextSummary
+        article.latest_revision_seq = entry.seq
+        article.updated_at = entry.timestamp
+
+        mr.status = 'merged'
+        mr.merged_by = entry.actor
+        mr.merged_at = entry.timestamp
+        mr.merged_revision_seq = entry.seq
+        mr.merge_message = nextMessage
+        if (carryovers) mr.merged_carryovers = carryovers
+        mr.updated_at = entry.timestamp
+        break
+      }
+
+      case 'mr.state_changed': {
+        const p = entry.payload
+        const mr = mergeRequestsById[p.mr_id]
+        if (!mr || mr.status === 'merged') break
+        const article = articlesById[mr.article_id]
+        if (article?.tombstone && entry.seq > article.tombstone.tombstone_seq) break
+        const uid = entry.actor.github_id
+        if (uid !== mr.author.github_id && uid !== article?.author.github_id) break
+
+        mr.status = p.state
+        mr.closed_by = p.state === 'closed' ? entry.actor : undefined
+        mr.closed_note =
+          p.note !== undefined
+            ? redacted && tombstone?.redacted_fields.includes('note')
+              ? REDACTED_PLACEHOLDER
+              : p.note
+            : undefined
+        mr.updated_at = entry.timestamp
+        break
+      }
+
       case 'reaction.toggled': {
         const p = entry.payload
         let targetArticleId: string | undefined
@@ -691,6 +877,11 @@ export function reduceLedger(
         } else if (p.target_type === 'issue_comment') {
           const ic = issueCommentsById[p.target_id]
           if (ic) targetArticleId = issuesById[ic.issue_id]?.article_id
+        } else if (p.target_type === 'mr') {
+          targetArticleId = mergeRequestsById[p.target_id]?.article_id
+        } else if (p.target_type === 'mr_comment') {
+          const mc = mrCommentsById[p.target_id]
+          if (mc) targetArticleId = mergeRequestsById[mc.mr_id]?.article_id
         }
         if (!targetArticleId) break
         const targetArticle = articlesById[targetArticleId]
@@ -832,6 +1023,12 @@ export function reduceLedger(
   for (const [id, comment] of Object.entries(issueCommentsById)) {
     comment.reactions = materializeReactionSummary(`issue_comment:${id}`)
   }
+  for (const [id, mr] of Object.entries(mergeRequestsById)) {
+    mr.reactions = materializeReactionSummary(`mr:${id}`)
+  }
+  for (const [id, comment] of Object.entries(mrCommentsById)) {
+    comment.reactions = materializeReactionSummary(`mr_comment:${id}`)
+  }
 
   const lastEntry = entries[entries.length - 1]
   return {
@@ -851,6 +1048,8 @@ export function reduceLedger(
     repliesById,
     issuesById,
     issueCommentsById,
+    mergeRequestsById,
+    mrCommentsById,
     sentenceAggregates,
   }
 }

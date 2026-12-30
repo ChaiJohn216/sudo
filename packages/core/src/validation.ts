@@ -130,6 +130,20 @@ export const ARTICLE_BODY_MIN_LENGTH = 1
 export const ARTICLE_BODY_MAX_LENGTH = 200_000
 export const ISSUE_BODY_MAX_LENGTH = 20_000
 
+const SENTENCE_HASH_RE = /^[0-9a-f]{16}$/
+
+export const sentenceCarryoverSchema = z.object({
+  from_sentence_hash: z.string().trim().regex(SENTENCE_HASH_RE, '原句哈希格式无效'),
+  to_sentence_hash: z.string().trim().regex(SENTENCE_HASH_RE, '新句哈希格式无效'),
+  from_sentence_text: z.string().trim().min(1, '原句文本不能为空').max(500).optional(),
+  to_sentence_text: z.string().trim().min(1, '新句文本不能为空').max(500).optional(),
+})
+
+export const sentenceCarryoversSchema = z
+  .array(sentenceCarryoverSchema)
+  .max(200, '单次最多保留 200 处句子评论映射')
+  .optional()
+
 export const createArticleSchema = z.object({
   title: z
     .string()
@@ -189,6 +203,72 @@ export const reviseArticleSchema = z.object({
     .min(ARTICLE_BODY_MIN_LENGTH, '正文不能为空')
     .max(ARTICLE_BODY_MAX_LENGTH, `正文最多 ${ARTICLE_BODY_MAX_LENGTH} 个字符`),
   message: z.string().trim().min(1, '请填写修订说明').max(120, '修订说明最多 120 个字符'),
+  sentence_carryovers: sentenceCarryoversSchema,
+})
+
+export const openMergeRequestSchema = z.object({
+  base_revision_seq: z.number().int().positive('base_revision_seq 必须为正整数'),
+  source_fork_id: z
+    .string()
+    .trim()
+    .regex(/^art_\d+$/, 'source_fork_id 格式无效')
+    .optional(),
+  title: z.string().trim().min(2, 'MR 标题至少 2 个字符').max(120, 'MR 标题最多 120 个字符'),
+  description: z.string().trim().max(5000, 'MR 说明最多 5000 个字符').default(''),
+  proposed_title: z
+    .string()
+    .trim()
+    .min(ARTICLE_TITLE_MIN_LENGTH, `标题至少 ${ARTICLE_TITLE_MIN_LENGTH} 个字符`)
+    .max(ARTICLE_TITLE_MAX_LENGTH, `标题最多 ${ARTICLE_TITLE_MAX_LENGTH} 个字符`)
+    .optional(),
+  proposed_summary: z
+    .string()
+    .trim()
+    .max(ARTICLE_SUMMARY_MAX_LENGTH, `摘要最多 ${ARTICLE_SUMMARY_MAX_LENGTH} 个字符`)
+    .optional(),
+  proposed_body_md: z
+    .string()
+    .trim()
+    .min(ARTICLE_BODY_MIN_LENGTH, '建议正文不能为空')
+    .max(ARTICLE_BODY_MAX_LENGTH, `正文最多 ${ARTICLE_BODY_MAX_LENGTH} 个字符`),
+  sentence_carryovers: sentenceCarryoversSchema,
+})
+
+export const mergeRequestCommentSchema = z.object({
+  body_md: z
+    .string()
+    .trim()
+    .min(1, '评论内容不能为空')
+    .max(ISSUE_BODY_MAX_LENGTH, `评论内容最多 ${ISSUE_BODY_MAX_LENGTH} 个字符`),
+})
+
+export const mergeMergeRequestSchema = z
+  .object({
+    merge_message: z.string().trim().min(1, '请填写合并说明').max(120, '合并说明最多 120 个字符').optional(),
+    merged_title: z
+      .string()
+      .trim()
+      .min(ARTICLE_TITLE_MIN_LENGTH, `标题至少 ${ARTICLE_TITLE_MIN_LENGTH} 个字符`)
+      .max(ARTICLE_TITLE_MAX_LENGTH, `标题最多 ${ARTICLE_TITLE_MAX_LENGTH} 个字符`)
+      .optional(),
+    merged_summary: z
+      .string()
+      .trim()
+      .max(ARTICLE_SUMMARY_MAX_LENGTH, `摘要最多 ${ARTICLE_SUMMARY_MAX_LENGTH} 个字符`)
+      .optional(),
+    merged_body_md: z
+      .string()
+      .trim()
+      .min(ARTICLE_BODY_MIN_LENGTH, '合并正文不能为空')
+      .max(ARTICLE_BODY_MAX_LENGTH, `正文最多 ${ARTICLE_BODY_MAX_LENGTH} 个字符`)
+      .optional(),
+    sentence_carryovers: sentenceCarryoversSchema,
+  })
+  .optional()
+
+export const mergeRequestStateChangeSchema = z.object({
+  state: z.enum(['open', 'closed']),
+  note: z.string().trim().max(500, '备注最多 500 个字符').optional(),
 })
 
 export const starArticleSchema = z.object({
@@ -265,6 +345,8 @@ export const reactionTargetTypeSchema = z.enum([
   'reply',
   'issue',
   'issue_comment',
+  'mr',
+  'mr_comment',
 ])
 
 export const reactionEmojiSchema = z.enum([

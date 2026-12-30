@@ -6,6 +6,7 @@ export interface ServerConfig {
   nodeEnv: 'development' | 'production' | 'test'
   port: number
   publicOrigin: string
+  allowedOrigins?: string[]
   sessionSecret: string
   ledgerMode: 'local-git' | 'github'
   localLedgerDir: string
@@ -81,12 +82,24 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     weightPolicy = rawWeightPolicy
   }
   const publicOrigin = (env.PUBLIC_ORIGIN ?? `http://localhost:${port}`).replace(/\/$/, '')
+  const allowedOrigins = Array.from(
+    new Set(
+      [
+        publicOrigin,
+        ...(env.ALLOWED_ORIGINS ?? '')
+          .split(',')
+          .map((item) => item.trim().replace(/\/$/, ''))
+          .filter(Boolean),
+      ],
+    ),
+  )
   const localLedgerDir = path.resolve(env.LOCAL_LEDGER_DIR ?? '.local-ledger')
 
   return {
     nodeEnv,
     port,
     publicOrigin,
+    allowedOrigins,
     sessionSecret,
     ledgerMode,
     localLedgerDir,

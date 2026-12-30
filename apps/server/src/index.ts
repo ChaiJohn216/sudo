@@ -16,6 +16,8 @@ async function main() {
   if (!config.staticDir) {
     const here = path.dirname(fileURLToPath(import.meta.url))
     const candidates = [
+      path.resolve(here, '../web-dist'),
+      path.resolve(process.cwd(), 'web-dist'),
       path.resolve(here, '../../web/dist'),
       path.resolve(here, '../../../web/dist'),
       path.resolve(process.cwd(), 'apps/web/dist'),
@@ -50,11 +52,12 @@ async function main() {
     {
       fetch: app.fetch,
       port: config.port,
+      hostname: '0.0.0.0',
     },
     (info) => {
       const repoInfo = ledger.getRepoInfo()
       console.log(
-        `[iReport] listening on http://localhost:${info.port} (mode=${repoInfo.mode}, latestSeq=${ledger.getHead().latest_seq}, static=${config.staticDir ?? 'none'})`,
+        `[iReport] listening on http://0.0.0.0:${info.port} (mode=${repoInfo.mode}, latestSeq=${ledger.getHead().latest_seq}, static=${config.staticDir ?? 'none'})`,
       )
     },
   )

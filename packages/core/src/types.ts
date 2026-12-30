@@ -186,7 +186,13 @@ export type AnnotationStance = 'agree' | 'argue'
 
 export type ArticleVoteStance = 'up' | 'down' | 'none'
 
-export type ReactionTargetType = 'annotation' | 'reply' | 'issue' | 'issue_comment'
+export type ReactionTargetType =
+  | 'annotation'
+  | 'reply'
+  | 'issue'
+  | 'issue_comment'
+  | 'mr'
+  | 'mr_comment'
 
 export type ReactionEmoji =
   | '+1'
@@ -197,6 +203,15 @@ export type ReactionEmoji =
   | 'heart'
   | 'rocket'
   | 'eyes'
+
+export interface SentenceCarryover {
+  from_sentence_hash: string
+  to_sentence_hash: string
+  from_sentence_text: string
+  to_sentence_text: string
+}
+
+export type MergeRequestStatus = 'open' | 'merged' | 'closed'
 
 export interface ArticleCreatedPayload {
   article_id: string
@@ -214,6 +229,42 @@ export interface ArticleRevisedPayload {
   summary?: string
   body_md: string
   message: string
+  sentence_carryovers?: SentenceCarryover[]
+}
+
+export interface MergeRequestOpenedPayload {
+  mr_id: string
+  article_id: string
+  base_revision_seq: number
+  source_fork_id?: string
+  title: string
+  description: string
+  proposed_title?: string
+  proposed_summary?: string
+  proposed_body_md: string
+  sentence_carryovers?: SentenceCarryover[]
+}
+
+export interface MergeRequestCommentedPayload {
+  comment_id: string
+  mr_id: string
+  body_md: string
+}
+
+export interface MergeRequestMergedPayload {
+  mr_id: string
+  article_id: string
+  merge_message: string
+  merged_title?: string
+  merged_summary?: string
+  merged_body_md: string
+  sentence_carryovers?: SentenceCarryover[]
+}
+
+export interface MergeRequestStateChangedPayload {
+  mr_id: string
+  state: 'open' | 'closed'
+  note?: string
 }
 
 export interface ArticleStarredPayload {
@@ -288,6 +339,10 @@ export const REDACTABLE_FIELDS_BY_TYPE: Record<LedgerEventType, readonly string[
   'sentence.annotated': ['reason', 'sentence_text'],
   'comment.replied': ['body_md'],
   'reaction.toggled': [],
+  'mr.opened': ['title', 'description', 'proposed_title', 'proposed_summary', 'proposed_body_md'],
+  'mr.commented': ['body_md'],
+  'mr.merged': ['merge_message', 'merged_title', 'merged_summary', 'merged_body_md'],
+  'mr.state_changed': ['note'],
 }
 
 export interface TombstoneSignable {
@@ -321,6 +376,10 @@ export type EventPayloadMap = {
   'sentence.annotated': SentenceAnnotatedPayload
   'comment.replied': CommentRepliedPayload
   'reaction.toggled': ReactionToggledPayload
+  'mr.opened': MergeRequestOpenedPayload
+  'mr.commented': MergeRequestCommentedPayload
+  'mr.merged': MergeRequestMergedPayload
+  'mr.state_changed': MergeRequestStateChangedPayload
 }
 
 export type LedgerEventType = keyof EventPayloadMap
@@ -533,6 +592,9 @@ export interface RevisionRecord {
   summary: string
   body_md: string
   message: string
+  sentence_carryovers?: SentenceCarryover[]
+  merged_mr_id?: string
+  contributor?: ActorSnapshot
   redacted?: boolean
   tombstoneNote?: string
 }
@@ -569,6 +631,7 @@ export interface ArticleState {
   vote_score: number
   fork_ids: string[]
   issue_ids: string[]
+  mr_ids: string[]
   annotation_ids: string[]
   annotation_count: number
   reply_count: number
@@ -601,6 +664,8 @@ export interface ArticleCardDto {
   fork_count: number
   issue_count: number
   discussion_count: number
+  mr_count: number
+  open_mr_count: number
   annotation_count: number
   reply_count: number
   created_at: string
@@ -655,6 +720,36 @@ export interface IssueState extends IssueOpenedPayload {
   tombstoneNote?: string
 }
 
+export interface MergeRequestCommentState extends MergeRequestCommentedPayload {
+  author: ActorSnapshot
+  timestamp: string
+  seq: number
+  event_hash: string
+  reactions: ReactionSummary
+  redacted?: boolean
+  tombstoneNote?: string
+}
+
+export interface MergeRequestState extends MergeRequestOpenedPayload {
+  author: ActorSnapshot
+  timestamp: string
+  seq: number
+  event_hash: string
+  status: MergeRequestStatus
+  comments: MergeRequestCommentState[]
+  reactions: ReactionSummary
+  merged_by?: ActorSnapshot
+  merged_at?: string
+  merged_revision_seq?: number
+  merge_message?: string
+  merged_carryovers?: SentenceCarryover[]
+  closed_by?: ActorSnapshot
+  closed_note?: string
+  updated_at: string
+  redacted?: boolean
+  tombstoneNote?: string
+}
+
 export interface SentenceAggregate {
   article_id: string
   sentence_hash: string
@@ -685,6 +780,8 @@ export interface LedgerState {
   repliesById: Record<string, ReplyState>
   issuesById: Record<string, IssueState>
   issueCommentsById: Record<string, IssueCommentState>
+  mergeRequestsById: Record<string, MergeRequestState>
+  mrCommentsById: Record<string, MergeRequestCommentState>
   sentenceAggregates: Record<string, Record<string, SentenceAggregate>>
 }
 

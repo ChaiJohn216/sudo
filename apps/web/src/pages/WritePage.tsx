@@ -4,7 +4,10 @@ import {
   ARTICLE_SUMMARY_MAX_LENGTH,
   ARTICLE_TITLE_MAX_LENGTH,
   ARTICLE_TITLE_MIN_LENGTH,
+  diffArticleDocuments,
+  resolveSentenceViewForRevision,
   type ActorSnapshot,
+  type SentenceAggregate,
 } from '@ireport/core'
 import {
   ArrowLeft,
@@ -18,7 +21,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import {
   COVER_EMOJI_PRESETS,
   COVER_LAYOUTS,
@@ -33,16 +36,24 @@ import { Checkbox } from '@/components/liquid-glass/controls/Checkbox'
 import { GlassInput } from '@/components/liquid-glass/glass-input'
 import { toast } from '@/components/liquid-glass/glass-toast'
 import { SafeMarkdown } from '@/components/SafeMarkdown'
+import { CarryoverPicker, carryoverPairKey } from '@/components/reader/CarryoverPicker'
+import { MarkdownDiffView } from '@/components/reader/MarkdownDiffView'
 import { api, type ArticleCardDto, type ArticleState } from '@/lib/api'
 
 const QUICK_TAGS = ['AI', '开源', '架构', 'Rust', '安全', '前端', '工程实践', '随笔'] as const
 const MAX_BODY_UTF8_BYTES = 900 * 1024
 
-type EditorMode = 'edit' | 'preview'
+type EditorMode = 'edit' | 'preview' | 'diff'
 
-const EDITOR_MODE_OPTIONS: Array<{ value: EditorMode; label: string }> = [
+const CREATE_EDITOR_MODE_OPTIONS: Array<{ value: EditorMode; label: string }> = [
   { value: 'edit', label: 'Markdown 编辑' },
   { value: 'preview', label: '实时预览' },
+]
+
+const EDIT_EDITOR_MODE_OPTIONS: Array<{ value: EditorMode; label: string }> = [
+  { value: 'edit', label: 'Markdown 编辑' },
+  { value: 'preview', label: '实时预览' },
+  { value: 'diff', label: '修改对比' },
 ]
 
 function takeUpToTwoGraphemes(raw: string): string {
@@ -88,11 +99,17 @@ export function WritePage({
   const [loadingOriginal, setLoadingOriginal] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [originalArticle, setOriginalArticle] = useState<ArticleCardDto | ArticleState | null>(null)
+  const [originalBodyMd, setOriginalBodyMd] = useState<string>('')
+  const [originalAggregates, setOriginalAggregates] = useState<Record<string, SentenceAggregate>>({})
+  const [carryoverKeys, setCarryoverKeys] = useState<Set<string>>(() => new Set())
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (!editArticleId) {
       setOriginalArticle(null)
+      setOriginalBodyMd('')
+      setOriginalAggregates({})
+      setCarryoverKeys(new Set())
       setLoadError(null)
       setLoadingOriginal(false)
       return
@@ -106,6 +123,7 @@ export function WritePage({
       .then((res) => {
         if (cancelled) return
         setOriginalArticle(res.article)
+        setOriginalBodyMd(res.revision.body_md)
         setTitle(res.revision.title ?? res.article.title)
         setSummary(res.revision.summary ?? res.article.summary ?? '')
         setBodyMd(res.revision.body_md)
@@ -115,6 +133,14 @@ export function WritePage({
           setLayout(res.article.cover.layout)
           setEmoji(res.article.cover.emoji ?? '')
         }
+        const resolved = resolveSentenceViewForRevision(
+          res.article,
+          res.revision.seq,
+          res.annotations ?? [],
+          res.replies ?? [],
+        )
+        setOriginalAggregates(resolved.effectiveAggregatesByHash)
+        setCarryoverKeys(new Set())
         setCommitMessage('')
       })
       .catch((err) => {
@@ -234,17 +260,37 @@ export function WritePage({
         throw new Error('请填写 1–120 字的修订说明（Commit Message）')
       }
 
+      // Only include carryover mappings that still match current modified sentence pairs
+      const validCarryovers: Array<{ from_sentence_hash: string; to_sentence_hash: string }> = []
+      if (originalBodyMd && carryoverKeys.size > 0) {
+        const currentDiff = diffArticleDocuments(originalBodyMd, cleanBody)
+        for (const pair of currentDiff.modifiedPairs) {
+          const key = carryoverPairKey(pair.oldSentence.hash, pair.newSentence.hash)
+          if (carryoverKeys.has(key)) {
+            validCarryovers.push({
+              from_sentence_hash: pair.oldSentence.hash,
+              to_sentence_hash: pair.newSentence.hash,
+            })
+          }
+        }
+      }
+
       const res = await api.reviseArticle(editArticleId, {
         title: cleanTitle,
         summary: cleanSummary,
         body_md: cleanBody,
         message: cleanMessage,
+        ...(validCarryovers.length > 0 ? { sentence_carryovers: validCarryovers } : {}),
       })
 
       toast.success(`新修订已写入区块 #${res.seq}`, {
-        description: `SHA-256: ${res.event_hash.slice(0, 14)}…`,
+        description:
+          validCarryovers.length > 0
+            ? `已保留 ${validCarryovers.length} 处原句评论 · SHA-256: ${res.event_hash.slice(0, 12)}…`
+            : `SHA-256: ${res.event_hash.slice(0, 14)}…`,
       })
       setCommitMessage('')
+      setCarryoverKeys(new Set())
       setComplianceChecked(false)
       onPublished(editArticleId)
       return
@@ -272,6 +318,11 @@ export function WritePage({
       onPublished(createdId)
     }
   }
+
+  const editorModeOptions = useMemo(
+    () => (isEditMode ? EDIT_EDITOR_MODE_OPTIONS : CREATE_EDITOR_MODE_OPTIONS),
+    [isEditMode],
+  )
 
   return (
     <div className="space-y-4">
@@ -526,7 +577,7 @@ export function WritePage({
             size="sm"
             value={editorMode}
             onValueChange={setEditorMode}
-            options={EDITOR_MODE_OPTIONS}
+            options={editorModeOptions}
           />
           <div>
             <input
@@ -573,6 +624,14 @@ export function WritePage({
               </p>
             )}
           </div>
+        ) : editorMode === 'diff' && isEditMode ? (
+          <div className="min-h-[260px] rounded-2xl border border-black/[0.07] bg-white/65 p-4 dark:border-white/[0.1] dark:bg-white/[0.04]">
+            <MarkdownDiffView
+              baseMarkdown={originalBodyMd}
+              targetMarkdown={bodyMd}
+              emptyLabel="当前草稿与上一修订版本正文一致，暂未检测到改动。"
+            />
+          </div>
         ) : (
           <div className="min-h-[260px] rounded-2xl border border-black/[0.07] bg-white/65 p-4 dark:border-white/[0.1] dark:bg-white/[0.04]">
             {bodyMd.trim() ? (
@@ -586,6 +645,25 @@ export function WritePage({
           </div>
         )}
       </div>
+
+      {/* Explicit per-sentence comment carryover picker in edit mode */}
+      {isEditMode && originalBodyMd && (
+        <CarryoverPicker
+          baseMarkdown={originalBodyMd}
+          nextMarkdown={bodyMd}
+          aggregatesByHash={originalAggregates}
+          selectedKeys={carryoverKeys}
+          onToggle={(fromHash, toHash, checked) => {
+            const key = carryoverPairKey(fromHash, toHash)
+            setCarryoverKeys((prev) => {
+              const next = new Set(prev)
+              if (checked) next.add(key)
+              else next.delete(key)
+              return next
+            })
+          }}
+        />
+      )}
 
       {/* Live Cover Picker */}
       <GlassCard surface="frosted" adaptive={false} className="space-y-4 rounded-[28px] p-5">

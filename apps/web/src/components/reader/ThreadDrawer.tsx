@@ -5,10 +5,11 @@ import type {
   ReactionEmoji,
   ReactionTargetType,
   ReplyState,
+  ResolvedSentenceAnnotation,
   Sentence,
   SentenceAggregate,
 } from '@ireport/core'
-import { CornerDownRight, MessageSquare, ThumbsDown, ThumbsUp, X } from 'lucide-react'
+import { CornerDownRight, History, Link2, MessageSquare, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { GlassActionButton } from '@/components/liquid-glass'
 import { toast } from '@/components/liquid-glass/glass-toast'
@@ -28,6 +29,10 @@ export interface ThreadDrawerProps {
   sentence: Sentence | null
   aggregate: SentenceAggregate | undefined
   annotations: readonly AnnotationState[]
+  /** Pre-resolved revision-scoped annotations (with carriedOver provenance); falls back to filtering `annotations` by sentence.hash */
+  resolvedAnnotations?: readonly ResolvedSentenceAnnotation[]
+  /** Non-null when inspecting a deleted/replaced sentence from Diff view */
+  historicalNotice?: { revisionSeq: number; revisionLabel?: string } | null
   replies: readonly ReplyState[]
   currentUser: ActorSnapshot | null
   onClose: () => void
@@ -53,6 +58,8 @@ export function ThreadDrawer({
   sentence,
   aggregate,
   annotations,
+  resolvedAnnotations,
+  historicalNotice = null,
   replies,
   currentUser,
   onClose,
@@ -64,13 +71,17 @@ export function ThreadDrawer({
   const [replyBody, setReplyBody] = useState('')
   const [composerResetKey, setComposerResetKey] = useState(0)
 
-  const sentenceAnnotations = useMemo(() => {
+  const sentenceAnnotations = useMemo<ResolvedSentenceAnnotation[]>(() => {
     if (!sentence) return []
+    if (resolvedAnnotations) {
+      return resolvedAnnotations.slice().sort((a, b) => a.seq - b.seq)
+    }
     return annotations
       .filter((a) => a.sentence_hash === sentence.hash)
       .slice()
       .sort((a, b) => a.seq - b.seq)
-  }, [annotations, sentence])
+      .map((a) => ({ ...a, carriedOver: false }))
+  }, [annotations, resolvedAnnotations, sentence])
 
   const repliesByAnnotationId = useMemo(() => {
     const map = new Map<string, ReplyState[]>()
@@ -242,6 +253,17 @@ export function ThreadDrawer({
               <p className="mt-1 line-clamp-2 border-l-2 border-sky-500/60 pl-2 text-xs leading-relaxed text-neutral-700 dark:text-neutral-300">
                 “{sentence.text}”
               </p>
+              {historicalNotice && (
+                <div
+                  data-historical-thread-banner="true"
+                  className="mt-1.5 flex items-start gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] leading-snug text-rose-800 dark:text-rose-200"
+                >
+                  <History className="mt-0.5 size-3.5 shrink-0" />
+                  <span>
+                    历史原句（{historicalNotice.revisionLabel ?? `区块 #${historicalNotice.revisionSeq}`}）：该句已被后续修订改写或删除，以下评议仅针对此原句，不代表对新版本的立场。
+                  </span>
+                </div>
+              )}
             </div>
             <button
               type="button"
@@ -279,32 +301,34 @@ export function ThreadDrawer({
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  onClose()
-                  onStartAnnotate(sentence, 'agree')
-                }}
-                aria-label="赞同该句"
-                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-500/25 dark:bg-emerald-500/20 dark:text-emerald-300"
-              >
-                <ThumbsUp className="size-3" />
-                <span>赞同</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose()
-                  onStartAnnotate(sentence, 'argue')
-                }}
-                aria-label="反对该句"
-                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-rose-500/15 px-2.5 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-500/25 dark:bg-rose-500/20 dark:text-rose-300"
-              >
-                <ThumbsDown className="size-3" />
-                <span>反对</span>
-              </button>
-            </div>
+            {!historicalNotice && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose()
+                    onStartAnnotate(sentence, 'agree')
+                  }}
+                  aria-label="赞同该句"
+                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-500/25 dark:bg-emerald-500/20 dark:text-emerald-300"
+                >
+                  <ThumbsUp className="size-3" />
+                  <span>赞同</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose()
+                    onStartAnnotate(sentence, 'argue')
+                  }}
+                  aria-label="反对该句"
+                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-rose-500/15 px-2.5 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-500/25 dark:bg-rose-500/20 dark:text-rose-300"
+                >
+                  <ThumbsDown className="size-3" />
+                  <span>反对</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -360,6 +384,18 @@ export function ThreadDrawer({
                           {formatRelativeTime(ann.timestamp)}
                         </span>
                       </div>
+
+                      {ann.carriedOver && ann.originalSentenceText && (
+                        <div
+                          data-carried-over-notice="true"
+                          className="flex items-start gap-1.5 rounded-xl border border-sky-500/25 bg-sky-500/[0.08] px-2.5 py-1.5 text-[11px] leading-snug text-sky-900 dark:text-sky-200"
+                        >
+                          <Link2 className="mt-0.5 size-3 shrink-0" />
+                          <span className="min-w-0 break-words">
+                            作者保留自修订 #{ann.revision_seq} 原句：“{ann.originalSentenceText}”
+                          </span>
+                        </div>
+                      )}
 
                       {ann.reason ? (
                         <SafeMarkdown content={ann.reason} className="text-[13.5px] leading-relaxed" />

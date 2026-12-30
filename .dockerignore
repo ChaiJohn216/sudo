@@ -1,6 +1,8 @@
 node_modules
 .git
 .local-ledger
+.local-ledger-*
+deploy-cloudrun
 .superpowers
 .env
 .env.local
